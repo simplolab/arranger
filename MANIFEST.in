@@ -1,0 +1,5 @@
+graft doc
+graft examples
+graft scripts
+graft tasks
+global-exclude *.pyc

@@ -1,0 +1,42 @@
+"""Kubernetes discovery and local manifest generation."""
+
+import json
+from pathlib import Path
+
+from invoke import Collection, task
+
+from arranger_core.context import load_project
+
+
+@task
+def list_services(_ctx, environment=None, config=None):
+    """List services in the configuration."""
+    project = load_project(config)
+    if environment is not None:
+        project.environment(environment)
+    rows = project.inventory()["services"]
+    print(
+        json.dumps(
+            [
+                row
+                for row in rows
+                if environment is None or row["environment"] == environment
+            ],
+            indent=2,
+        )
+    )
+
+
+@task
+def generate(_ctx, environment, services="", config=None, output="out"):
+    """Synthesize Kubernetes YAML for an environment and optional service list."""
+    from arranger_cdk8s.manifests import generate as generate_manifests
+
+    selection = tuple(name.strip() for name in services.split(",") if name.strip())
+    print(
+        generate_manifests(load_project(config), environment, selection, Path(output))
+    )
+
+
+ns = Collection("k8s", list_services)
+ns.add_collection(Collection("arranger-app", generate))
