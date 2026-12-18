@@ -26,11 +26,14 @@ class Registries:
 
 def builtin_registries() -> Registries:
     from arranger_cdk8s.services import ScheduledJob, WebService, WorkerService
+    from arranger_cdktn.kubernetes import KindClusterStack, KubernetesAppStack
     from arranger_cdktn.stacks import DataStack, ModuleStack, NetworkPlanStack
 
     return Registries(
         stacks=MappingProxyType(
             {
+                "kind-cluster": ConstructDefinition(KindClusterStack),
+                "kubernetes-app": ConstructDefinition(KubernetesAppStack),
                 "state-record": ConstructDefinition(DataStack),
                 "network-plan": ConstructDefinition(NetworkPlanStack),
                 "local-module": ConstructDefinition(ModuleStack),

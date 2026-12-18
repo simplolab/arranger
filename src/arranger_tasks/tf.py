@@ -29,6 +29,13 @@ def list_stacks(_ctx, tenant=None, config=None):
 
 
 @task
+def order(_ctx, tenant, stack, config=None):
+    """Show the deployment order for a stack and its prerequisites."""
+    stacks = load_project(config).stack_order(tenant, stack)
+    print(json.dumps([item.name for item in stacks]))
+
+
+@task
 def synth(_ctx, tenant, stack, config=None, output="out"):
     """Generate Terraform JSON for one registered stack."""
     from arranger_cdktn.lifecycle import synthesize
@@ -36,16 +43,30 @@ def synth(_ctx, tenant, stack, config=None, output="out"):
     print(synthesize(load_project(config).stack(tenant, stack), Path(output)))
 
 
-def _execute(action, tenant, stack, config, engine, output, approve=False):
-    from arranger_cdktn.lifecycle import execute
+def _execute(
+    action,
+    tenant,
+    stack,
+    config,
+    engine,
+    output,
+    approve=False,
+    with_dependencies=False,
+):
+    from arranger_cdktn.lifecycle import check_distinct_states, execute
 
-    execute(
-        load_project(config).stack(tenant, stack),
-        action,
-        engine,
-        Path(output),
-        approve=approve,
+    project = load_project(config)
+    stacks = (
+        project.stack_order(tenant, stack)
+        if with_dependencies
+        else (project.stack(tenant, stack),)
     )
+    if with_dependencies:
+        check_distinct_states(stacks, Path(output))
+    for selected in stacks:
+        if with_dependencies:
+            print(f"{action} {tenant}/{selected.name}", flush=True)
+        execute(selected, action, engine, Path(output), approve=approve)
 
 
 @task
@@ -68,10 +89,19 @@ def diff(_ctx, tenant, stack, config=None, engine="terraform", output="out"):
 
 @task
 def deploy(
-    _ctx, tenant, stack, config=None, engine="terraform", output="out", approve=False
+    _ctx,
+    tenant,
+    stack,
+    config=None,
+    engine="terraform",
+    output="out",
+    approve=False,
+    with_dependencies=False,
 ):
-    """Apply changes to a registered stack with explicit approval."""
-    _execute("deploy", tenant, stack, config, engine, output, approve)
+    """Apply a stack, optionally applying its prerequisites first."""
+    _execute(
+        "deploy", tenant, stack, config, engine, output, approve, with_dependencies
+    )
 
 
 @task
@@ -83,5 +113,5 @@ def destroy(
 
 
 ns = Collection(
-    "tf", list_tenants, list_stacks, synth, init, validate, diff, deploy, destroy
+    "tf", list_tenants, list_stacks, order, synth, init, validate, diff, deploy, destroy
 )

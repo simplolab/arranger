@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field
+import re
 from typing import Any
 
 from .context import (
@@ -13,7 +14,9 @@ from .context import (
     Project,
     Service,
     Stack,
+    StackSource,
     Tenant,
+    Workload,
     check_name,
     find,
     index_by_name,
@@ -22,11 +25,26 @@ from .registry import ConstructDefinition, Registries, builtin_registries
 
 
 @dataclass(frozen=True)
+class StackOutput:
+    """A root output of another stack in the same tenant."""
+
+    stack: str
+    name: str
+
+    def __post_init__(self):
+        check_name(self.stack)
+        if not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_-]*", self.name):
+            raise ValueError(f"Invalid Terraform output name {self.name!r}.")
+
+
+@dataclass(frozen=True)
 class StackConfig:
     parameters: dict[str, Any] = field(default_factory=dict)
     backend: dict[str, dict[str, Any]] | None = None
     dependencies: tuple[str, ...] = ()
     prevent_destroy: bool = False
+    inputs: dict[str, StackOutput] = field(default_factory=dict)
+    environments: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -147,6 +165,7 @@ class ByTenant:
     def __init__(
         self, project: ProjectConfig, name: str, registries: Registries | None = None
     ):
+        self.project = project
         self.config = find(project.tenants, name, "tenant")
         self.registries = registries if registries is not None else builtin_registries()
         self.cluster = (
@@ -160,18 +179,52 @@ class ByTenant:
     def tenant(self) -> Tenant:
         return Tenant(self.config.name, self.config.description, self.config.cluster)
 
+    def _backend(self, name: str) -> dict:
+        settings = self.config.stack_settings.get(name)
+        if settings is not None and settings.backend is not None:
+            return deepcopy(settings.backend)
+        return deepcopy(self.config.backend)
+
+    def _sources(self, settings: StackConfig) -> dict[str, StackSource]:
+        outputs: dict[str, dict[str, str]] = {}
+        for parameter, ref in settings.inputs.items():
+            if parameter in settings.parameters:
+                raise ValueError(
+                    f"Conflicting value and stack output for {parameter!r}."
+                )
+            if ref.stack not in self.config.stacks:
+                raise ValueError(
+                    f"Unknown stack dependency {ref.stack!r} for {self.config.name}."
+                )
+            outputs.setdefault(ref.stack, {})[parameter] = ref.name
+        return {
+            name: StackSource(self._backend(name), bindings)
+            for name, bindings in outputs.items()
+        }
+
+    def _workloads(self, names: tuple[str, ...]) -> tuple[Workload, ...]:
+        workloads = []
+        namespaces = set()
+        for name in names:
+            context = ByEnvironment(self.project, name, self.registries)
+            if context.config.tenant != self.config.name:
+                raise ValueError(f"Environment {name!r} belongs to another tenant.")
+            if context.config.namespace in namespaces:
+                raise ValueError(
+                    f"Duplicate namespace {context.config.namespace!r} in stack."
+                )
+            namespaces.add(context.config.namespace)
+            services = tuple(context.service(key) for key in context.config.services)
+            workloads.append(Workload(context.environment, services))
+        return tuple(workloads)
+
     def stack(self, name: str) -> Stack:
         if name not in self.config.stacks:
             raise ValueError(
                 f"Stack {name!r} is outside the allowlist for tenant {self.config.name!r}."
             )
         definition = _registered(self.registries.stacks, name, "stack")
-        settings = (
-            self.config.stack_settings[name]
-            if name in self.config.stack_settings
-            else StackConfig()
-        )
-        backend = self.config.backend if settings.backend is None else settings.backend
+        settings = self.config.stack_settings.get(name, StackConfig())
         return Stack(
             name=name,
             tenant=self.config.name,
@@ -179,7 +232,10 @@ class ByTenant:
             parameters=_overlay(definition.defaults, settings.parameters),
             dependencies=settings.dependencies,
             prevent_destroy=settings.prevent_destroy,
-            backend=deepcopy(backend),
+            backend=self._backend(name),
+            sources=self._sources(settings),
+            cluster=self.config.cluster,
+            workloads=self._workloads(settings.environments),
         )
 
 

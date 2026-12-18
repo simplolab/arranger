@@ -33,6 +33,33 @@ registered web service in two namespaces, with a replica override in one
 environment. The existing `Project` API also supports configurations that
 provide resolved stack and service declarations.
 
+## Link Terraform stacks
+
+A stack can consume a root output of another stack in the same tenant.
+For example, the following binding supplies a provider setting and adds an
+edge to the deployment graph.
+
+```python
+inputs={"config_path": StackOutput("kind-cluster", "kubeconfig_path")}
+```
+
+Use `StackConfig.inputs` for top-level parameters that accept Terraform
+expressions. Use `dependencies` for ordering alone. Each input must have a
+single source. Terraform reads outputs through `terraform_remote_state` during
+planning. The consumer needs access to the producer's state. Use distinct
+state locations and keep credentials in the backend's normal credential store.
+Relative local backend paths are resolved in each stack's working directory.
+
+`tf.order` lists the target and its prerequisites in deployment order.
+`tf.deploy --with-dependencies --approve` applies that order, visiting a shared
+prerequisite once. A failed layer stops the run. Completed layers keep their
+state and the same command can be retried. By default, deploy, diff and
+destroy act on a single stack. Remove consumers before their prerequisites.
+
+The [layered tutorial](../tutorials/layered-stacks.md) uses
+`StackConfig.environments` to select the namespaces and registered services
+managed by the Kubernetes application stack.
+
 ## Move a project configuration
 
 1. Install a pinned Arranger revision in the project repository. Load the

@@ -6,8 +6,26 @@ from tempfile import TemporaryDirectory
 from cdk8s import App, Chart
 from constructs import Construct
 
-from arranger_core.context import Project
+from arranger_core.context import Environment, Project, Service
 from arranger_core.files import replace_file
+
+
+def service_chart(
+    app: App, environment: Environment, services: tuple[Service, ...]
+) -> Chart:
+    chart = Chart(
+        app,
+        environment.name,
+        labels=environment.labels,
+        namespace=environment.namespace,
+    )
+    for service in services:
+        resource = service.construct(chart, service)
+        if not isinstance(resource, Construct):
+            raise ValueError(
+                f"{service.construct.__name__} must create a Kubernetes construct."
+            )
+    return chart
 
 
 def generate(
@@ -17,18 +35,7 @@ def generate(
     services = project.services_for(environment_name, selection)
     with TemporaryDirectory(prefix="arranger-k8s-") as stage:
         app = App(outdir=stage)
-        chart = Chart(
-            app,
-            environment.name,
-            labels=environment.labels,
-            namespace=environment.namespace,
-        )
-        for service in services:
-            resource = service.construct(chart, service)
-            if not isinstance(resource, Construct):
-                raise ValueError(
-                    f"{service.construct.__name__} must create a Kubernetes construct."
-                )
+        service_chart(app, environment, services)
         app.synth()
         manifests = sorted(Path(stage).glob("*.k8s.yaml"))
         if not manifests:

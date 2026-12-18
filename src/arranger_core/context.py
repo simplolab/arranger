@@ -55,6 +55,20 @@ class Environment:
 
 
 @dataclass(frozen=True)
+class StackSource:
+    """Named parameters supplied by one upstream state."""
+
+    backend: dict[str, dict[str, Any]]
+    outputs: dict[str, str]
+
+
+@dataclass(frozen=True)
+class Workload:
+    environment: Environment
+    services: tuple[Service, ...]
+
+
+@dataclass(frozen=True)
 class Stack:
     name: str
     tenant: str
@@ -63,10 +77,18 @@ class Stack:
     dependencies: tuple[str, ...] = ()
     prevent_destroy: bool = False
     backend: dict[str, dict[str, Any]] = field(default_factory=dict)
+    sources: dict[str, StackSource] = field(default_factory=dict)
+    cluster: str | None = None
+    workloads: tuple[Workload, ...] = ()
 
     def __post_init__(self):
         for name in (self.name, self.tenant):
             check_name(name)
+        if self.sources:
+            for source in self.sources:
+                check_name(source)
+            dependencies = tuple(dict.fromkeys((*self.dependencies, *self.sources)))
+            object.__setattr__(self, "dependencies", dependencies)
 
 
 @dataclass(frozen=True)
@@ -163,6 +185,22 @@ class Project:
             (item for item in self.stacks if item.tenant == tenant), name, "stack"
         )
 
+    def stack_order(self, tenant: str, name: str) -> tuple[Stack, ...]:
+        """Limit execution to the target and its transitive prerequisites."""
+        target = self.stack(tenant, name)
+        members = {s.name: s for s in self.stacks if s.tenant == tenant}
+        graph = TopologicalSorter()
+        pending = [target]
+        visited = set()
+        while pending:
+            current = pending.pop()
+            if current.name in visited:
+                continue
+            visited.add(current.name)
+            graph.add(current.name, *current.dependencies)
+            pending.extend(members[dep] for dep in reversed(current.dependencies))
+        return tuple(members[key] for key in graph.static_order())
+
     def services_for(
         self, environment: str, selection: tuple[str, ...] = ()
     ) -> tuple[Service, ...]:
@@ -211,6 +249,11 @@ class Project:
                     "tenant": s.tenant,
                     "construct": s.construct.__name__,
                     "dependencies": list(s.dependencies),
+                    **(
+                        {"environments": [w.environment.name for w in s.workloads]}
+                        if s.workloads
+                        else {}
+                    ),
                 }
                 for s in self.stacks
             ],

@@ -1,6 +1,7 @@
 """Synthesize a stack and operate on it in its own Terraform working directory."""
 
 from contextlib import contextmanager
+from dataclasses import replace
 import fcntl
 from pathlib import Path
 import shutil
@@ -34,13 +35,66 @@ def stack_lock(directory: Path):
         yield
 
 
+def _state_config(backend: dict, directory: Path) -> dict:
+    # CDKTN places its implicit local state relative to the synthesis process.
+    if not backend:
+        backend = {
+            "local": {"path": str(Path.cwd() / f"terraform.{directory.name}.tfstate")}
+        }
+    if len(backend) != 1:
+        raise ValueError(f"Expected a single backend for {directory.name!r}.")
+    kind, options = next(iter(backend.items()))
+    options = dict(options)
+    if kind == "local":
+        path = directory / options.get("path", "terraform.tfstate")
+        options["path"] = str(path.resolve())
+    return {"backend": kind, "config": options}
+
+
+def check_distinct_states(stacks: tuple[Stack, ...], output: Path) -> None:
+    """Check all targets before applying any prerequisite."""
+    states = {}
+    for stack in stacks:
+        state = _state_config(stack.backend, stack_directory(stack, output))
+        for name, previous in states.items():
+            if state == previous:
+                raise ValueError(
+                    f"Stacks {name!r} and {stack.name!r} share a Terraform state."
+                )
+        states[stack.name] = state
+
+
+def _remote_states(stack: Stack, directory: Path) -> dict:
+    states = {}
+    current = _state_config(stack.backend, directory)
+    for name, source in stack.sources.items():
+        state = _state_config(source.backend, directory.parent / name)
+        if state == current:
+            raise ValueError(
+                f"Stacks {name!r} and {stack.name!r} share a Terraform state."
+            )
+        states[name] = state
+    return states
+
+
 def _synthesize(stack: Stack, directory: Path) -> Path:
     with TemporaryDirectory(prefix="arranger-tf-") as stage:
         app = App(outdir=stage)
+        if stack.sources:
+            bindings = {
+                param: f"${{data.terraform_remote_state.{name}.outputs.{output}}}"
+                for name, source in stack.sources.items()
+                for param, output in source.outputs.items()
+            }
+            stack = replace(stack, parameters=stack.parameters | bindings)
         construct = stack.construct(app, stack)
         if not isinstance(construct, TerraformStack):
             raise ValueError(
                 f"{stack.construct.__name__} must create a TerraformStack."
+            )
+        if stack.sources:
+            construct.add_override(
+                "data.terraform_remote_state", _remote_states(stack, directory)
             )
         app.synth()
         source = Path(stage) / "stacks" / stack.name

@@ -15,7 +15,20 @@ arranger tf.synth --tenant=example --stack=state-record
 arranger k8s.arranger-app.generate --environment=preview
 ```
 
-[User guide](doc/user-guide/README.md)
+## Deploy a stack on another stack
+
+The [layered example](examples/layered_project.py) creates a local Kubernetes
+cluster and installs the same web service into two namespaces. The application
+reads the cluster's Terraform outputs and can be updated independently.
+
+```sh
+export ARRANGER_CONFIG=examples/layered_project.py
+arranger tf.order --tenant=example --stack=kubernetes-app
+# ["kind-cluster", "kubernetes-app"]
+```
+
+[Run the example with Docker and Terraform](doc/user-guide/tutorials/layered-stacks.md)
+· [User guide](doc/user-guide/README.md)
 
 ## Contributing
 
