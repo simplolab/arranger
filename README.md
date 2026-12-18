@@ -8,11 +8,11 @@ Install Python 3.12 or later and Node.js 24. Install Terraform or OpenTofu to ru
 python3 -m venv .venv
 . .venv/bin/activate
 pip install -e '.[test]'
-export ARRANGER_CONFIG=examples/project.py
+export ARRANGER_CONFIG=examples/context_project.py
 arranger ontology.export
 arranger tf.list-stacks
 arranger tf.synth --tenant=example --stack=state-record
-arranger k8s.arranger-app.generate --environment=sandbox
+arranger k8s.arranger-app.generate --environment=preview
 ```
 
 [User guide](doc/user-guide/README.md)

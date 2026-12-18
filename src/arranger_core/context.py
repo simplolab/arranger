@@ -28,6 +28,15 @@ def check_name(value: str) -> None:
 class Tenant:
     name: str
     description: str = ""
+    cluster: str | None = None
+
+    def __post_init__(self):
+        check_name(self.name)
+
+
+@dataclass(frozen=True)
+class Cluster:
+    name: str
 
     def __post_init__(self):
         check_name(self.name)
@@ -124,10 +133,17 @@ class Project:
     environments: tuple[Environment, ...] = ()
     stacks: tuple[Stack, ...] = ()
     services: tuple[Service, ...] = ()
+    clusters: tuple[Cluster, ...] = ()
 
     def __post_init__(self):
         tenants = index_by_name(self.tenants)
+        clusters = index_by_name(self.clusters)
         environments = index_by_name(self.environments)
+        for tenant in self.tenants:
+            if tenant.cluster is not None and tenant.cluster not in clusters:
+                raise ValueError(
+                    f"Unknown cluster {tenant.cluster!r} for {tenant.name!r}."
+                )
         for environment in self.environments:
             if environment.tenant not in tenants:
                 raise ValueError(
@@ -163,14 +179,32 @@ class Project:
         return services
 
     def inventory(self) -> dict:
-        return {
-            "tenants": [
-                {"name": t.name, "description": t.description} for t in self.tenants
-            ],
-            "environments": [
-                {"name": e.name, "tenant": e.tenant, "namespace": e.namespace}
-                for e in self.environments
-            ],
+        tenant_rows = []
+        cluster_by_tenant = {
+            tenant.name: tenant.cluster
+            for tenant in self.tenants
+            if tenant.cluster is not None
+        }
+        for tenant in self.tenants:
+            row = {"name": tenant.name, "description": tenant.description}
+            if tenant.name in cluster_by_tenant:
+                row["cluster"] = cluster_by_tenant[tenant.name]
+            tenant_rows.append(row)
+
+        environment_rows = []
+        for environment in self.environments:
+            row = {
+                "name": environment.name,
+                "tenant": environment.tenant,
+                "namespace": environment.namespace,
+            }
+            if environment.tenant in cluster_by_tenant:
+                row["cluster"] = cluster_by_tenant[environment.tenant]
+            environment_rows.append(row)
+
+        inventory = {
+            "tenants": tenant_rows,
+            "environments": environment_rows,
             "stacks": [
                 {
                     "name": s.name,
@@ -190,9 +224,16 @@ class Project:
                 for s in self.services
             ],
         }
+        if self.clusters:
+            inventory["clusters"] = [
+                {"name": cluster.name} for cluster in self.clusters
+            ]
+        return inventory
 
 
 def load_project(reference: str | None = None) -> Project:
+    from .configuration import ProjectConfig
+
     reference = reference or os.getenv("ARRANGER_CONFIG")
     if not reference:
         raise ValueError("Set ARRANGER_CONFIG or pass --config to select a project.")
@@ -206,8 +247,10 @@ def load_project(reference: str | None = None) -> Project:
             project = run_path(str(config_file))["PROJECT"]
         finally:
             sys.path.pop(0)
-    if not isinstance(project, Project):
-        raise ValueError(
-            "The configuration must export an arranger_core.context.Project instance."
-        )
-    return project
+    if isinstance(project, ProjectConfig):
+        return project.resolve()
+    if isinstance(project, Project):
+        return project
+    raise ValueError(
+        "The configuration must export a ProjectConfig or Project instance."
+    )

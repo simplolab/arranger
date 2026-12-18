@@ -1,10 +1,32 @@
 # Build the examples
 
-Follow the installation steps in the repository README and set `ARRANGER_CONFIG=examples/project.py`.
+Follow the installation steps in the repository README and set
+`ARRANGER_CONFIG=examples/context_project.py`.
 
-## Terraform
+## Resolve a shared cluster
 
-The example tenant declares three stacks. `state-record` stores a value with Terraform's built-in resource. `network-plan` validates two subnets and connects their records to the parent network using a Terraform reference. `local-module` calls a module from the example repository.
+The example registers the `state-record` Terraform stack for tenant `example`.
+Two Kubernetes environments, `preview` and `review`, share the physical
+cluster `shared`. Both select the registered `web` service. They inherit the
+image and port from the cluster and each renders into its own namespace.
+`preview` uses one replica and `review` overrides the replica count to two.
+
+```sh
+arranger tf.list-stacks --tenant=example
+arranger k8s.list-services --environment=review
+arranger ontology.export
+arranger k8s.arranger-app.generate --environment=preview --services=web
+arranger k8s.arranger-app.generate --environment=review --services=web
+```
+
+Look at `out/kubernetes/preview.yaml` and `out/kubernetes/review.yaml` to see the
+namespace and replica count on each Deployment. Synthesis requires no cluster
+connection.
+
+## Run the Terraform stack
+
+`state-record` stores a value with Terraform's built-in resource. Its
+configuration uses a local backend.
 
 ```sh
 arranger tf.synth --tenant=example --stack=state-record
@@ -13,19 +35,23 @@ arranger tf.deploy --tenant=example --stack=state-record --approve
 arranger tf.destroy --tenant=example --stack=state-record --approve
 ```
 
-Add `--engine=tofu` to use OpenTofu. Each stack uses its own directory below `out/terraform/`. Synthesis updates the generated JSON in that directory and retains the engine's lockfile and state. Deployment and destruction require `--approve`.
+Add `--engine=tofu` to use OpenTofu. Each stack uses its own directory below
+`out/terraform/`. Synthesis updates the generated JSON in that directory and
+retains the engine's lockfile and state. Deployment and destruction require
+`--approve`.
 
-## Kubernetes
+## Explore the other examples
 
-The sandbox declares a web Deployment with a Service, a worker with a ConfigMap and a scheduled Job. Generate all of them or select one by name.
+Set `ARRANGER_CONFIG=examples/project.py` for more stack and service constructs.
+The `network-plan` stack validates two subnets and connects their records to the
+parent network using a Terraform reference. The `local-module` stack calls a
+module from the example repository. The `sandbox` environment renders a web
+Deployment and Service, a worker with a ConfigMap, and a scheduled Job.
 
 ```sh
 arranger k8s.arranger-app.generate --environment=sandbox
 arranger k8s.arranger-app.generate --environment=sandbox --services=web
 ```
 
-The generated manifest is written below `out/kubernetes/`. Synthesis requires no cluster connection.
-
-## Context inventory
-
-Run `arranger ontology.export` to see the tenants, environments, stacks and services, including their declared dependencies. Supply a separate configuration file to use the same commands in another repository.
+Supply your own configuration file to use the same commands from a separate
+project repository.
