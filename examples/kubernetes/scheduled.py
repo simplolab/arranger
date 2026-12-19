@@ -1,10 +1,6 @@
-from arranger_cdk8s.services import ScheduledJob
-from arranger_core.context import Service
+from arranger_core.configuration import ServiceConfig
 
-SERVICE = Service(
-    name="scheduled",
-    environment="sandbox",
-    construct=ScheduledJob,
+SERVICE = ServiceConfig(
     parameters={
         "image": "busybox:1.37",
         "schedule": "15 * * * *",

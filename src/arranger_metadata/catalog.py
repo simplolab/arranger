@@ -23,6 +23,18 @@ def _common(items, attribute):
     return values.pop() if len(values) == 1 else None
 
 
+def _source_file(items):
+    module = _common(items, "__module__")
+    if module and module.startswith(
+        (
+            "arranger_cdktn.arranger_terraform_stacks.",
+            "arranger_cdk8s.arranger_services.",
+        )
+    ):
+        return "src/" + module.replace(".", "/") + ".py"
+    return None
+
+
 def catalog_rows(project: Project):
     tenants = {tenant.name: tenant for tenant in project.tenants}
     environments = {env.name: env for env in project.environments}
@@ -68,7 +80,7 @@ def catalog_rows(project: Project):
                 "[]",
                 json.dumps(tenant_names),
                 "[]",
-                None,
+                _source_file(instances),
             )
         )
         for item in instances:
@@ -101,7 +113,7 @@ def catalog_rows(project: Project):
                 None,
                 json.dumps(dependencies),
                 json.dumps([item.tenant for item in instances]),
-                None,
+                _source_file(instances),
                 "{}",
             )
         )

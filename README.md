@@ -16,6 +16,11 @@ In the [layered example](examples/layered_project.py), `kind-cluster` owns the
 cluster. The `kubernetes-app` stack reads its outputs and deploys `web` into
 two namespaces. You can update the application independently of the cluster.
 
+Each [Terraform stack](src/arranger_cdktn/arranger_terraform_stacks/) and
+[Kubernetes service](src/arranger_cdk8s/arranger_services/) has its own module.
+The [project configuration](examples/project.py) selects registered names and
+supplies settings. [See how to add a stack or service](doc/user-guide/explanation/configuration.md#where-to-add-a-stack-or-service).
+
 ## Try the CLI
 
 Install Python 3.12 or later and Node.js 24. Install Terraform or OpenTofu to run stack lifecycle commands.
@@ -30,6 +35,10 @@ arranger tf.list-stacks
 arranger tf.synth --tenant=example --stack=state-record
 arranger k8s.arranger-app.generate --environment=preview
 ```
+
+The last command writes the service chart to
+`out/kubernetes/preview/web.k8s.yaml` and the selected manifests to
+`out/kubernetes/preview.yaml`.
 
 ## Deploy a stack on another stack
 

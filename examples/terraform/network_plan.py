@@ -1,10 +1,6 @@
-from arranger_cdktn.stacks import NetworkPlanStack
-from arranger_core.context import Stack
+from arranger_core.configuration import StackConfig
 
-STACK = Stack(
-    name="network-plan",
-    tenant="example",
-    construct=NetworkPlanStack,
+STACK = StackConfig(
     dependencies=("state-record",),
     parameters={
         "cidr": "192.0.2.0/24",

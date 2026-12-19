@@ -30,7 +30,7 @@ def list_services(_ctx, environment=None, config=None):
 
 @task
 def generate(_ctx, environment, services="", config=None, output="out"):
-    """Synthesize Kubernetes YAML for an environment and optional service list."""
+    """Generate YAML for all services, a comma-separated list or one service group."""
     from arranger_cdk8s.manifests import generate as generate_manifests
 
     selection = tuple(name.strip() for name in services.split(",") if name.strip())

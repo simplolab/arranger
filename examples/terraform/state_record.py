@@ -1,9 +1,5 @@
-from arranger_cdktn.stacks import DataStack
-from arranger_core.context import Stack
+from arranger_core.configuration import StackConfig
 
-STACK = Stack(
-    name="state-record",
-    tenant="example",
-    construct=DataStack,
+STACK = StackConfig(
     parameters={"records": [{"name": "inventory", "value": "initial"}]},
 )

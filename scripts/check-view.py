@@ -23,8 +23,12 @@ assert set(tenant["tf_stacks"]) == {"kind-cluster", "kubernetes-app"}
 assert {env["name"] for env in get("environments")} == {"preview", "review"}
 (service,) = get("services")
 assert service["name"] == "web"
+assert service["source_file"] == "src/arranger_cdk8s/arranger_services/web.py"
 assert set(service["environments"]) == {"preview", "review"}
-assert {s["id"] for s in get("terraform/stacks")} == {"kind-cluster", "kubernetes-app"}
+assert {s["id"]: s["source_file"] for s in get("terraform/stacks")} == {
+    "kind-cluster": "src/arranger_cdktn/arranger_terraform_stacks/kind_cluster_stack.py",
+    "kubernetes-app": "src/arranger_cdktn/arranger_terraform_stacks/kubernetes_app_stack.py",
+}
 (edge,) = get("terraform/stack-dependencies")
 assert (edge["stack_a"], edge["stack_b"]) == ("kubernetes-app", "kind-cluster")
 operations = get("operations?scope=diff")["items"]

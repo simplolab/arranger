@@ -20,6 +20,11 @@ test -z "$("$engine" -chdir="$output/terraform/example/network-plan" state list)
 
 arranger k8s.arranger-app.generate --environment=sandbox --output="$output"
 test -s "$output/kubernetes/sandbox.yaml"
+for service in web worker scheduled; do
+  test -s "$output/kubernetes/sandbox/$service.k8s.yaml"
+done
+arranger k8s.arranger-app.generate --environment=sandbox --services=all-ui --output="$output"
+cmp "$output/kubernetes/sandbox.yaml" "$output/kubernetes/sandbox/web.k8s.yaml"
 arranger ontology.export > "$output/context.json"
 python3 - "$output/context.json" <<'PY'
 import json

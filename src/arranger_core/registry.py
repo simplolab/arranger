@@ -2,20 +2,39 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from types import MappingProxyType
+from importlib import import_module
 from typing import Any
 
 
 @dataclass(frozen=True)
 class ConstructDefinition:
-    construct: type
+    """Resolve a trusted module:Class entry or an explicitly supplied class."""
+
+    construct: type | str
     defaults: Mapping[str, Any] = field(default_factory=dict)
     implementations: Mapping[str, type] = field(default_factory=dict)
+    depends_on: tuple[str, ...] = ()
+
+    def dependencies(self, configured: tuple[str, ...]) -> tuple[str, ...]:
+        return tuple(dict.fromkeys((*self.depends_on, *configured)))
 
     def implementation(self, scope: str) -> type:
         if scope in self.implementations:
             return self.implementations[scope]
-        return self.construct
+        if isinstance(self.construct, type):
+            return self.construct
+        module_name, separator, name = self.construct.partition(":")
+        if not separator or not module_name or not name:
+            raise ValueError(f"Expected module:Class, got {self.construct!r}.")
+        module = import_module(module_name)
+        base = getattr(module, name, None)
+        if not isinstance(base, type):
+            raise ValueError(f"Missing construct class {self.construct!r}.")
+        prefix = "".join(part.capitalize() for part in scope.split("-"))
+        selected = getattr(module, prefix + name, base)
+        if not isinstance(selected, type) or not issubclass(selected, base):
+            raise ValueError(f"{prefix}{name} must extend {name}.")
+        return selected
 
 
 @dataclass(frozen=True)
@@ -25,25 +44,7 @@ class Registries:
 
 
 def builtin_registries() -> Registries:
-    from arranger_cdk8s.services import ScheduledJob, WebService, WorkerService
-    from arranger_cdktn.kubernetes import KindClusterStack, KubernetesAppStack
-    from arranger_cdktn.stacks import DataStack, ModuleStack, NetworkPlanStack
+    from arranger_cdk8s.registry import valid_services
+    from arranger_cdktn.registry import VALID_STACKS
 
-    return Registries(
-        stacks=MappingProxyType(
-            {
-                "kind-cluster": ConstructDefinition(KindClusterStack),
-                "kubernetes-app": ConstructDefinition(KubernetesAppStack),
-                "state-record": ConstructDefinition(DataStack),
-                "network-plan": ConstructDefinition(NetworkPlanStack),
-                "local-module": ConstructDefinition(ModuleStack),
-            }
-        ),
-        services=MappingProxyType(
-            {
-                "web": ConstructDefinition(WebService, {"port": 80, "replicas": 1}),
-                "worker": ConstructDefinition(WorkerService, {"replicas": 1}),
-                "scheduled": ConstructDefinition(ScheduledJob),
-            }
-        ),
-    )
+    return Registries(stacks=VALID_STACKS, services=valid_services())

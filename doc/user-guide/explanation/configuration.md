@@ -33,6 +33,53 @@ registered web service in two namespaces, with a replica override in one
 environment. The existing `Project` API also supports configurations that
 provide resolved stack and service declarations.
 
+## Where to add a stack or service
+
+| Concern | Terraform | Kubernetes |
+| --- | --- | --- |
+| Common behavior | [BasicStack](../../../src/arranger_cdktn/arranger_terraform_stacks/basic_stack.py) owns backend, naming and lifecycle policy | [BasicService](../../../src/arranger_cdk8s/arranger_services/_basic_service.py) builds containers, pods and resources |
+| Implementation | One module per stack, such as [kind-cluster](../../../src/arranger_cdktn/arranger_terraform_stacks/kind_cluster_stack.py) | One module per service, such as [web](../../../src/arranger_cdk8s/arranger_services/web.py) |
+| Registration | [VALID_STACKS](../../../src/arranger_cdktn/registry.py) | [valid_services()](../../../src/arranger_cdk8s/registry.py) |
+| Project settings | [Tenant stack settings](../../../examples/terraform/) | [Environment service settings](../../../examples/kubernetes/) |
+
+Give the implementation a stable ID in its registry. An entry names a
+`module:Class` and can supply defaults and `depends_on`. Arranger imports
+only selected modules. For a registered `WebService` in the `review`
+environment, it looks for a `ReviewWebService` subclass in that module,
+then falls back to `WebService`. Stacks use the tenant name in the same way.
+An explicit `implementations` mapping takes precedence. Direct class
+registrations continue to work.
+
+Select the ID in the [project configuration](../../../examples/project.py).
+Dependencies from the registry and project are combined and must be enabled
+in the same scope. Use a stack output reference when a prerequisite also
+supplies a value. Keep project names, image tags, backend settings and
+environment overrides in configuration.
+
+## Generate one service or a group
+
+The CLI and the Terraform application stack use the same
+[chart factory](../../../src/arranger_cdk8s/manifests.py). Each service gets
+its own chart in the environment namespace. Two charts claiming the same
+Kubernetes object fail generation before files are published.
+
+```sh
+export ARRANGER_CONFIG=examples/project.py
+arranger k8s.arranger-app.generate --environment=sandbox --services=all-services
+arranger k8s.arranger-app.generate --environment=sandbox --services=web,worker
+arranger k8s.arranger-app.generate --environment=sandbox --services=all-ui
+```
+
+Omit `--services` to select all services. The sandbox defines `all-ui` as
+`web` and `all-core` as `worker` and `scheduled` in
+`EnvironmentConfig.service_groups`. A group must be used on its own.
+
+Each run replaces `out/kubernetes/sandbox.yaml` with the current selection
+in order. It also updates one file per selected service, such as
+`out/kubernetes/sandbox/web.k8s.yaml`. Files for unselected services can
+remain from previous runs. Use the combined file for exactly the requested
+set.
+
 ## Link Terraform stacks
 
 A stack can consume a root output of another stack in the same tenant.

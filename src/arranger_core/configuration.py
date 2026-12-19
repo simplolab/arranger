@@ -84,6 +84,7 @@ class EnvironmentConfig:
     services: tuple[str, ...] = ()
     service_overrides: dict[str, ServiceConfig] = field(default_factory=dict)
     labels: dict[str, str] = field(default_factory=dict)
+    service_groups: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
     def __post_init__(self):
         for name in (self.name, self.tenant, self.namespace):
@@ -230,7 +231,7 @@ class ByTenant:
             tenant=self.config.name,
             construct=definition.implementation(self.config.name),
             parameters=_overlay(definition.defaults, settings.parameters),
-            dependencies=settings.dependencies,
+            dependencies=definition.dependencies(settings.dependencies),
             prevent_destroy=settings.prevent_destroy,
             backend=self._backend(name),
             sources=self._sources(settings),
@@ -263,6 +264,7 @@ class ByEnvironment:
             self.config.tenant,
             self.config.namespace,
             self.cluster.labels | self.config.labels,
+            deepcopy(self.config.service_groups),
         )
 
     def service(self, name: str) -> Service:
@@ -288,5 +290,5 @@ class ByEnvironment:
             parameters=_overlay(
                 _overlay(definition.defaults, defaults), settings.parameters
             ),
-            dependencies=settings.dependencies,
+            dependencies=definition.dependencies(settings.dependencies),
         )

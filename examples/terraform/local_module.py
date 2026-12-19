@@ -1,12 +1,8 @@
 from pathlib import Path
 
-from arranger_cdktn.stacks import ModuleStack
-from arranger_core.context import Stack
+from arranger_core.configuration import StackConfig
 
-STACK = Stack(
-    name="local-module",
-    tenant="example",
-    construct=ModuleStack,
+STACK = StackConfig(
     parameters={
         "source": str(Path(__file__).with_name("record_module").resolve()),
         "variables": {"name": "example"},

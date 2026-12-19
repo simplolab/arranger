@@ -48,6 +48,7 @@ class Environment:
     tenant: str
     namespace: str
     labels: dict[str, str] = field(default_factory=dict)
+    service_groups: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
     def __post_init__(self):
         for name in (self.name, self.tenant, self.namespace):
@@ -172,9 +173,24 @@ class Project:
                     f"Unknown tenant {environment.tenant!r} for {environment.name!r}."
                 )
         check_dependencies(group_by_scope(self.stacks, "tenant", tenants), "stack")
-        check_dependencies(
-            group_by_scope(self.services, "environment", environments), "service"
-        )
+        by_environment = group_by_scope(self.services, "environment", environments)
+        check_dependencies(by_environment, "service")
+        for env in self.environments:
+            names = set(by_environment.get(env.name, ()))
+            if "all-services" in names:
+                raise ValueError("The service name 'all-services' is reserved.")
+            for group, members in env.service_groups.items():
+                check_name(group)
+                if group == "all-services" or group in names:
+                    raise ValueError(f"Reserved or ambiguous service group {group!r}.")
+                if (
+                    not members
+                    or set(members) - names
+                    or len(set(members)) != len(members)
+                ):
+                    raise ValueError(
+                        f"Invalid members in service group {group!r} for {env.name!r}."
+                    )
 
     def environment(self, name: str) -> Environment:
         return find(self.environments, name, "environment")
@@ -204,10 +220,15 @@ class Project:
     def services_for(
         self, environment: str, selection: tuple[str, ...] = ()
     ) -> tuple[Service, ...]:
-        self.environment(environment)
+        env = self.environment(environment)
         services = tuple(
             item for item in self.services if item.environment == environment
         )
+        groups = env.service_groups
+        if any(name in groups or name == "all-services" for name in selection):
+            if len(selection) != 1:
+                raise ValueError("Select a service group on its own.")
+            selection = groups.get(selection[0], ())
         if selection:
             return tuple(
                 find(services, name, "service") for name in dict.fromkeys(selection)

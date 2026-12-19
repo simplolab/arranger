@@ -8,7 +8,7 @@ export const DEVOPS_ANSIBLE_GITLAB_REPO = {
   gitlab_url: source.ansibleRepo || null,
 };
 
-export const ARRANGER_SERVICE_LISTS_PATH = "src/arranger_core/registry.py";
+export const ARRANGER_SERVICE_LISTS_PATH = "src/arranger_cdk8s/registry.py";
 export const ARRANGER_ENV_SERVICES_PATH = source.projectPath || "";
 
 export const SECRETS_SOPS_REPO = {

@@ -1,4 +1,4 @@
-import { ARRANGER_GITLAB_REPO, gitlabBlobHref } from "./gitlabRef.js";
+import { ARRANGER_GITLAB_REPO, ARRANGER_SERVICE_LISTS_PATH, gitlabBlobHref } from "./gitlabRef.js";
 
 function baseName(file) {
   return String(file).split("/").pop();
@@ -27,6 +27,7 @@ export function arrangerSourceRows(service, envName, sha) {
   const ref = sha || "main";
   const rows = [];
   if (service.source_file) rows.push(row("cdk8s", "manifest generator", [fileLink(service.source_file, ref)]));
+  rows.push(row("registry", "registry", [fileLink(ARRANGER_SERVICE_LISTS_PATH, ref)]));
   const config = envName ? service.config_sources?.[envName] : null;
   const environment = config?.environment || "";
   const serviceFile = config?.service || "";

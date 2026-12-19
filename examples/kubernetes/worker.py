@@ -1,10 +1,6 @@
-from arranger_cdk8s.services import WorkerService
-from arranger_core.context import Service
+from arranger_core.configuration import ServiceConfig
 
-SERVICE = Service(
-    name="worker",
-    environment="sandbox",
-    construct=WorkerService,
+SERVICE = ServiceConfig(
     dependencies=("web",),
     parameters={
         "image": "busybox:1.37",
