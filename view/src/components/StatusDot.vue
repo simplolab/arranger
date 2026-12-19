@@ -21,7 +21,7 @@ const LABELS = {
   ok: "ok",
   running: "running",
   failed: "failed",
-  idle: "no ops",
+  idle: "idle",
 };
 
 const DOTS = {

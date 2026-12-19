@@ -11,7 +11,7 @@ const WORD = {
   ok: "OK",
   failed: "FAILED",
   running: "RUNNING",
-  idle: "NO OPS",
+  idle: "IDLE",
 };
 
 export function cardStatusWord(status) {

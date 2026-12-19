@@ -815,7 +815,7 @@ const finishCells = computed(() => [
   {
     key: "succeeded-readonly",
     label: "Successful read-only",
-    hint: "Diff or generate",
+    hint: "No infrastructure changes",
     value: readOnlyFinish.value.succeeded,
     valueClass: "text-slate-600",
     title: `Read-only operations that finished in the last ${store.statsDays} days`,
@@ -833,7 +833,7 @@ const finishCells = computed(() => [
   {
     key: "failed-readonly",
     label: "Failed read-only",
-    hint: "Diff or generate",
+    hint: "No infrastructure changes",
     value: readOnlyFinish.value.failed,
     valueClass: "text-slate-600",
     title: `Read-only operations that failed in the last ${store.statsDays} days`,

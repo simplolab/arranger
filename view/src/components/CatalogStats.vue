@@ -303,7 +303,7 @@
             {{ store.errors.secretKeys }}
           </p>
           <p v-if="!tenantCards.length" class="mt-3 text-xs text-slate-400">
-            No tenant addresses in the catalog yet.
+            No tenants in the catalog yet.
           </p>
           <p v-else-if="!filteredTenantCards.length" class="py-6 text-center text-xs text-slate-400">
             No tenants match.
@@ -357,6 +357,9 @@
               >
               <p v-if="secretsPending" class="order-2" role="status">
                 <LoadingValue loading />
+              </p>
+              <p v-if="!secretsPending && !card.lines.length && !card.secrets.length" class="text-xs text-slate-400">
+                No additional details recorded for this tenant.
               </p>
               <dl v-if="card.lines.length" class="min-w-0 space-y-1 order-1 lg:order-3">
                 <div v-for="row in card.lines" :key="row.key" class="flex items-baseline gap-2">

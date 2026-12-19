@@ -17,6 +17,9 @@ with client.open(origin + "/operations", timeout=10) as page:
     assert b'type="module"' in page.read()
 assert get("health")["catalog_service_count"] == 1
 assert get("catalog/syncs/latest")["kubernetes_cluster_count"] == 1
+(tenant,) = get("tenants")
+assert tenant["name"] == "example" and tenant["cluster_name"] == "arranger-local"
+assert set(tenant["tf_stacks"]) == {"kind-cluster", "kubernetes-app"}
 assert {env["name"] for env in get("environments")} == {"preview", "review"}
 (service,) = get("services")
 assert service["name"] == "web"

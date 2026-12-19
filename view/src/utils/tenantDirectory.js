@@ -44,6 +44,10 @@ function sizeValue(network) {
 export function tenantDirectoryLines(tenant) {
   if (!tenant || typeof tenant !== "object") return [];
   const lines = [];
+  if (tenant.cluster_name) lines.push(line("cluster", "cluster", tenant.cluster_name));
+  if (Array.isArray(tenant.tf_stacks) && tenant.tf_stacks.length) {
+    lines.push(line("stacks", "stacks", tenant.tf_stacks.join(", "), false));
+  }
   const network = tenant.network;
   if (network && typeof network === "object") {
     clusterVnets(network.vnets).forEach((vnet, index) => {
@@ -154,6 +158,5 @@ export function tenantDirectoryCards(tenants, secretRows = []) {
       lines: tenantDirectoryLines(tenant),
       secrets: secrets.get(tenant.name) || [],
     }))
-    .filter((card) => card.lines.length || card.secrets.length)
     .sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }));
 }
