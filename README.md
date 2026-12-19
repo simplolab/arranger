@@ -18,8 +18,20 @@ two namespaces. You can update the application independently of the cluster.
 
 Each [Terraform stack](src/arranger_cdktn/arranger_terraform_stacks/) and
 [Kubernetes service](src/arranger_cdk8s/arranger_services/) has its own module.
-The [project configuration](examples/project.py) selects registered names and
-supplies settings. [See how to add a stack or service](doc/user-guide/explanation/configuration.md#where-to-add-a-stack-or-service).
+A [tenant configuration](examples/arranger_cdktf_conf.py) selects stacks by
+ID and supplies their settings.
+
+```python
+from arranger_conf import BasicTfConf
+
+
+class TfConf:
+    class Example(BasicTfConf):
+        ALL_STACKS = ["state-record"]
+        STATE_RECORDS = [{"name": "inventory", "value": "initial"}]
+```
+
+[Follow the stack lookup](doc/user-guide/explanation/configuration.md#how-a-stack-is-selected) · [Add a stack or service](doc/user-guide/explanation/configuration.md#where-to-add-a-stack-or-service)
 
 ## Try the CLI
 

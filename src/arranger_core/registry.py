@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from importlib import import_module
+from types import MappingProxyType
 from typing import Any
 
 
@@ -45,6 +46,9 @@ class Registries:
 
 def builtin_registries() -> Registries:
     from arranger_cdk8s.registry import valid_services
-    from arranger_cdktn.registry import VALID_STACKS
+    from arranger_cdktn.registry import VALID_STACKS, stack_definition
 
-    return Registries(stacks=VALID_STACKS, services=valid_services())
+    stacks = {
+        name: stack_definition(name, entry) for name, entry in VALID_STACKS.items()
+    }
+    return Registries(stacks=MappingProxyType(stacks), services=valid_services())

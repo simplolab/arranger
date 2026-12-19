@@ -103,12 +103,15 @@ def catalog_rows(project: Project):
                 )
     for name, instances in stacks.items():
         dependencies = sorted({dep for item in instances for dep in item.dependencies})
+        descriptions = {
+            item.description or item.construct.__doc__ for item in instances
+        }
         rows["terraform_stack"].append(
             (
                 name,
                 _common(instances, "__name__"),
                 _common(instances, "__module__"),
-                _common(instances, "__doc__"),
+                descriptions.pop() if len(descriptions) == 1 else None,
                 "terraform",
                 None,
                 json.dumps(dependencies),

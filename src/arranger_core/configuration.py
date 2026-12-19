@@ -8,6 +8,9 @@ from dataclasses import dataclass, field
 import re
 from typing import Any
 
+from arranger_cdktn.registry import stack_definition
+from arranger_conf import BasicTfConf
+
 from .context import (
     Cluster,
     Environment,
@@ -71,6 +74,46 @@ class TenantConfig:
     stacks: tuple[str, ...] = ()
     stack_settings: dict[str, StackConfig] = field(default_factory=dict)
     backend: dict[str, dict[str, Any]] = field(default_factory=dict)
+    tf_conf: type[BasicTfConf] | None = None
+
+    @classmethod
+    def from_tf_conf(cls, config: type[BasicTfConf]) -> TenantConfig:
+        if not isinstance(config.ALL_STACKS, (list, tuple)):
+            raise ValueError(
+                f"{config.TENANT}.ALL_STACKS must be a list or tuple of stack IDs."
+            )
+        settings = {}
+        for name in (
+            set(config.STACK_DEPENDENCIES)
+            | set(config.STACK_INPUTS)
+            | set(config.STACK_ENVIRONMENTS)
+        ):
+            for attribute, source in config.STACK_INPUTS.get(name, {}).items():
+                if (
+                    not isinstance(attribute, str)
+                    or not attribute.isidentifier()
+                    or not attribute.isupper()
+                    or hasattr(config, attribute)
+                ):
+                    raise ValueError(
+                        f"Invalid or conflicting input {attribute!r} for {name!r}."
+                    )
+                if not isinstance(source, StackOutput):
+                    raise ValueError(f"Expected a StackOutput for {attribute!r}.")
+            settings[name] = StackConfig(
+                dependencies=tuple(config.STACK_DEPENDENCIES.get(name, ())),
+                inputs=dict(config.STACK_INPUTS.get(name, {})),
+                environments=tuple(config.STACK_ENVIRONMENTS.get(name, ())),
+            )
+        return cls(
+            name=config.TENANT,
+            description=config.DESCRIPTION,
+            cluster=config.CLUSTER,
+            stacks=tuple(config.ALL_STACKS),
+            stack_settings=settings,
+            backend=deepcopy(config.BACKEND),
+            tf_conf=config,
+        )
 
     def __post_init__(self):
         check_name(self.name)
@@ -96,6 +139,29 @@ class ProjectConfig:
     tenants: tuple[TenantConfig, ...] = ()
     clusters: tuple[ClusterConfig, ...] = ()
     environments: tuple[EnvironmentConfig, ...] = ()
+
+    @classmethod
+    def from_tf_conf(
+        cls,
+        tf_conf: type,
+        *,
+        clusters: tuple[ClusterConfig, ...] | None = None,
+        environments: tuple[EnvironmentConfig, ...] = (),
+    ) -> ProjectConfig:
+        """Discover concrete tenants. Shared base classes leave ALL_STACKS unset."""
+        tenants = tuple(
+            TenantConfig.from_tf_conf(config)
+            for config in vars(tf_conf).values()
+            if isinstance(config, type)
+            and issubclass(config, BasicTfConf)
+            and config.ALL_STACKS is not None
+        )
+        if not tenants:
+            raise ValueError("TfConf must declare a tenant with ALL_STACKS.")
+        if clusters is None:
+            names = dict.fromkeys(t.cluster for t in tenants if t.cluster is not None)
+            clusters = tuple(ClusterConfig(name) for name in names)
+        return cls(tenants=tenants, clusters=clusters, environments=environments)
 
     def resolve(self, registries: Registries | None = None) -> Project:
         catalog = registries if registries is not None else builtin_registries()
@@ -224,7 +290,16 @@ class ByTenant:
             raise ValueError(
                 f"Stack {name!r} is outside the allowlist for tenant {self.config.name!r}."
             )
-        definition = _registered(self.registries.stacks, name, "stack")
+        tf_conf = self.config.tf_conf
+        if tf_conf is None:
+            definition = _registered(self.registries.stacks, name, "stack")
+        else:
+            check_name(name)
+            if name not in tf_conf.VALID_STACKS:
+                raise ValueError(
+                    f"{tf_conf.TENANT}: {name!r} is missing from VALID_STACKS."
+                )
+            definition = stack_definition(name, tf_conf.VALID_STACKS[name])
         settings = self.config.stack_settings.get(name, StackConfig())
         return Stack(
             name=name,
@@ -232,7 +307,11 @@ class ByTenant:
             construct=definition.implementation(self.config.name),
             parameters=_overlay(definition.defaults, settings.parameters),
             dependencies=definition.dependencies(settings.dependencies),
-            prevent_destroy=settings.prevent_destroy,
+            prevent_destroy=(
+                tf_conf.PREVENT_DESTROY if tf_conf else settings.prevent_destroy
+            ),
+            tf_conf=tf_conf,
+            description=tf_conf.VALID_STACKS[name]["description"] if tf_conf else None,
             backend=self._backend(name),
             sources=self._sources(settings),
             cluster=self.config.cluster,

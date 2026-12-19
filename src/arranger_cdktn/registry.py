@@ -1,24 +1,41 @@
-"""Terraform stack catalog. Tenants select entries by their stable IDs."""
+"""Entries inherited as BasicTfConf.VALID_STACKS, keyed by stable stack ID."""
 
-from types import MappingProxyType
 from arranger_core.registry import ConstructDefinition
 
-_PACKAGE = "arranger_cdktn.arranger_terraform_stacks"
+VALID_STACKS = {
+    "kind-cluster": {
+        "class_name": "KindClusterStack",
+        "description": "Create a local Kubernetes cluster and export connection settings.",
+        "depends_on": [],
+    },
+    "kubernetes-app": {
+        "class_name": "KubernetesAppStack",
+        "description": "Manage namespaces and the services selected by each environment.",
+        "depends_on": [],
+    },
+    "state-record": {
+        "class_name": "DataStack",
+        "description": "Record named values using the built-in Terraform data resource.",
+        "depends_on": [],
+    },
+    "network-plan": {
+        "class_name": "NetworkPlanStack",
+        "description": "Validate a network and its subnets.",
+        "depends_on": [],
+    },
+    "local-module": {
+        "class_name": "ModuleStack",
+        "description": "Run a local Terraform module.",
+        "depends_on": [],
+    },
+}
 
-VALID_STACKS = MappingProxyType(
-    {
-        "kind-cluster": ConstructDefinition(
-            f"{_PACKAGE}.kind_cluster_stack:KindClusterStack"
-        ),
-        "kubernetes-app": ConstructDefinition(
-            f"{_PACKAGE}.kubernetes_app_stack:KubernetesAppStack"
-        ),
-        "state-record": ConstructDefinition(f"{_PACKAGE}.state_record_stack:DataStack"),
-        "network-plan": ConstructDefinition(
-            f"{_PACKAGE}.network_plan_stack:NetworkPlanStack"
-        ),
-        "local-module": ConstructDefinition(
-            f"{_PACKAGE}.local_module_stack:ModuleStack"
-        ),
-    }
-)
+
+def stack_definition(name: str, entry: dict) -> ConstructDefinition:
+    filename = name.replace("-", "_")
+    if not filename.endswith("_stack"):
+        filename += "_stack"
+    module = entry.get("module", f"arranger_cdktn.arranger_terraform_stacks.{filename}")
+    return ConstructDefinition(
+        f"{module}:{entry['class_name']}", depends_on=tuple(entry["depends_on"])
+    )

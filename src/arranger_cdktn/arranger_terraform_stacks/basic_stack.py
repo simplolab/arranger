@@ -6,20 +6,25 @@ from cdktn import (
 )
 from constructs import Construct
 
-from arranger_core.context import Stack, check_name
+from arranger_conf import BasicTfConf
+from arranger_core.context import check_name
 
 
 class BasicStack(TerraformStack):
     """The provider-independent part of Arranger's stack contract."""
 
-    def __init__(self, scope: Construct, config: Stack):
-        super().__init__(scope, config.name)
+    def __init__(self, scope: Construct, ns: str, config: type[BasicTfConf]):
+        super().__init__(scope, ns)
+        self.ns = ns
         self.config = config
-        if config.backend:
-            self.add_override("terraform.backend", config.backend)
+        if config.BACKEND:
+            self.add_override("terraform.backend", config.BACKEND)
+
+    def _name(self, object_type: str) -> str:
+        return f"{self.ns}-{object_type}-{self.config.TENANT}"
 
     def resource_name(self, object_type: str) -> str:
-        return f"{self.config.name}-{object_type}-{self.config.tenant}"
+        return self._name(object_type)
 
     def lifecycle_policy(
         self,
@@ -30,7 +35,7 @@ class BasicStack(TerraformStack):
         return TerraformResourceLifecycle(
             ignore_changes=ignore_changes,
             create_before_destroy=create_before_destroy,
-            prevent_destroy=self.config.prevent_destroy,
+            prevent_destroy=self.config.PREVENT_DESTROY,
         )
 
     def data_record(

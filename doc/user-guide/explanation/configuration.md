@@ -1,16 +1,54 @@
 # Configuration boundary
 
-A project exports a `PROJECT` object that describes its tenants, physical
-clusters, environments, and the stacks and services available in each scope.
-Use `--config` on a task or set `ARRANGER_CONFIG` to a Python file or an
-importable `module:attribute`. For a project repository, use `ProjectConfig`
-and select stacks and services by their registered names.
+## Declare Terraform tenants
 
-Reusable constructs and their registrations live in the framework. The registry
-selects a stack implementation for the tenant and a service implementation for
-the environment. A registration can provide a scoped implementation or use its
-default. The project configuration supplies settings such as backend options,
-module inputs, image, ports, replicas, and workload configuration.
+A Terraform-only project can export a single `TfConf` class. Save this as
+`arranger_cdktf_conf.py` and run the commands below from the same directory.
+
+```python
+from arranger_conf import BasicTfConf
+
+
+class TfConf:
+    class LocalDefaults(BasicTfConf):
+        BACKEND = {"local": {"path": "terraform.tfstate"}}
+
+    class Example(LocalDefaults):
+        ALL_STACKS = ["state-record"]
+        STATE_RECORDS = [{"name": "inventory", "value": "initial"}]
+```
+
+```sh
+export ARRANGER_CONFIG=arranger_cdktf_conf.py
+arranger tf.list-stacks --tenant=example
+arranger tf.synth --tenant=example --stack=state-record
+```
+
+`Example` supplies the tenant name `example`. A shared base such as
+`LocalDefaults` leaves `ALL_STACKS` unset. An explicit empty list registers
+a tenant with no stacks. Set `TENANT` explicitly for names such as
+`west-coast`. Put shared values on a base class and override them in the
+tenant that needs them.
+
+The [standalone example](../../../examples/arranger_cdktf_conf.py) enables
+three stacks. For a combined Terraform and Kubernetes project, use
+[`ProjectConfig.from_tf_conf`](../../../examples/project.py) to attach
+clusters and environments. A configuration can be loaded by file path or
+as `module:attribute`. A file with both `PROJECT` and `TfConf` uses `PROJECT`.
+
+## How a stack is selected
+
+1. Arranger checks that the requested ID appears in the tenant's `ALL_STACKS`.
+2. The inherited [`VALID_STACKS`](../../../src/arranger_cdktn/registry.py)
+   entry supplies `class_name`, `description` and `depends_on`. The ID
+   `state-record` maps to [`state_record_stack.py`](../../../src/arranger_cdktn/arranger_terraform_stacks/state_record_stack.py).
+   An entry can specify a different Python module with `module`.
+3. For `TfConf.Example`, Arranger looks for an `ExampleDataStack` subclass
+   in that module and falls back to `DataStack`.
+4. The runner calls the selected class with `scope`, `ns` and `config`.
+   Here `ns` is `"state-record"` and the stack reads
+   `self.config.STATE_RECORDS`. For stacks with output bindings or workloads,
+   Arranger creates a run-specific subclass to keep the shared settings intact.
 
 ## Resolution
 
@@ -40,9 +78,9 @@ provide resolved stack and service declarations.
 | Common behavior | [BasicStack](../../../src/arranger_cdktn/arranger_terraform_stacks/basic_stack.py) owns backend, naming and lifecycle policy | [BasicService](../../../src/arranger_cdk8s/arranger_services/_basic_service.py) builds containers, pods and resources |
 | Implementation | One module per stack, such as [kind-cluster](../../../src/arranger_cdktn/arranger_terraform_stacks/kind_cluster_stack.py) | One module per service, such as [web](../../../src/arranger_cdk8s/arranger_services/web.py) |
 | Registration | [VALID_STACKS](../../../src/arranger_cdktn/registry.py) | [valid_services()](../../../src/arranger_cdk8s/registry.py) |
-| Project settings | [Tenant stack settings](../../../examples/terraform/) | [Environment service settings](../../../examples/kubernetes/) |
+| Project settings | [Tenant stack settings](../../../examples/arranger_cdktf_conf.py) | [Environment service settings](../../../examples/kubernetes/) |
 
-Give the implementation a stable ID in its registry. An entry names a
+Give each implementation a stable ID. A service entry names a
 `module:Class` and can supply defaults and `depends_on`. Arranger imports
 only selected modules. For a registered `WebService` in the `review`
 environment, it looks for a `ReviewWebService` subclass in that module,
@@ -87,11 +125,17 @@ For example, the following binding supplies a provider setting and adds an
 edge to the deployment graph.
 
 ```python
-inputs={"config_path": StackOutput("kind-cluster", "kubeconfig_path")}
+STACK_INPUTS = {
+    "kubernetes-app": {
+        "KUBERNETES_CONFIG_PATH": StackOutput("kind-cluster", "kubeconfig_path"),
+        "KUBERNETES_CONFIG_CONTEXT": StackOutput("kind-cluster", "context_name"),
+    },
+}
+STACK_ENVIRONMENTS = {"kubernetes-app": ["preview", "review"]}
 ```
 
-Use `StackConfig.inputs` for top-level parameters that accept Terraform
-expressions. Use `dependencies` for ordering alone. Each input must have a
+Use `STACK_INPUTS` to bind a consumer attribute to a Terraform expression.
+Use `STACK_DEPENDENCIES` for ordering alone. Each input must have a
 single source. Terraform reads outputs through `terraform_remote_state` during
 planning. The consumer needs access to the producer's state. Use distinct
 state locations and keep credentials in the backend's normal credential store.
@@ -104,14 +148,15 @@ state and the same command can be retried. By default, deploy, diff and
 destroy act on a single stack. Remove consumers before their prerequisites.
 
 The [layered tutorial](../tutorials/layered-stacks.md) uses
-`StackConfig.environments` to select the namespaces and registered services
+`STACK_ENVIRONMENTS` to select the namespaces and registered services
 managed by the Kubernetes application stack.
 
 ## Move a project configuration
 
 1. Install a pinned Arranger revision in the project repository. Load the
    project's configuration explicitly.
-2. Port tenant, cluster, and environment declarations to `ProjectConfig`. Use
+2. Put tenants in `TfConf` and attach clusters and environments with
+   `ProjectConfig.from_tf_conf`. Use
    registered names for stacks and services and keep their values in the project
    declarations. Add shared behavior to the framework when a registration needs
    it. Keep deployment credentials and existing Terraform state in their

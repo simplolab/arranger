@@ -81,6 +81,8 @@ class Stack:
     sources: dict[str, StackSource] = field(default_factory=dict)
     cluster: str | None = None
     workloads: tuple[Workload, ...] = ()
+    tf_conf: type | None = None
+    description: str | None = None
 
     def __post_init__(self):
         for name in (self.name, self.tenant):
@@ -308,13 +310,14 @@ def load_project(reference: str | None = None) -> Project:
         config_file = Path(reference).expanduser().resolve(strict=True)
         sys.path.insert(0, str(config_file.parent))
         try:
-            project = run_path(str(config_file))["PROJECT"]
+            namespace = run_path(str(config_file))
+            project = namespace.get("PROJECT", namespace.get("TfConf"))
         finally:
             sys.path.pop(0)
+    if isinstance(project, type):
+        project = ProjectConfig.from_tf_conf(project)
     if isinstance(project, ProjectConfig):
         return project.resolve()
     if isinstance(project, Project):
         return project
-    raise ValueError(
-        "The configuration must export a ProjectConfig or Project instance."
-    )
+    raise ValueError("The configuration must export TfConf or a PROJECT instance.")

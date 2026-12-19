@@ -2,7 +2,7 @@ from cdktn import TerraformResource
 from constructs import Construct
 
 from arranger_cdk8s.manifests import service_charts
-from arranger_core.context import Stack
+from arranger_conf import BasicTfConf
 
 from .basic_stack import BasicStack
 
@@ -10,9 +10,9 @@ from .basic_stack import BasicStack
 class KubernetesAppStack(BasicStack):
     """Manage environment namespaces and the same objects as the CDK8s CLI."""
 
-    def __init__(self, scope: Construct, config: Stack):
-        super().__init__(scope, config)
-        if not config.workloads:
+    def __init__(self, scope: Construct, ns: str, config: type[BasicTfConf]):
+        super().__init__(scope, ns, config)
+        if not self.config.WORKLOADS:
             raise ValueError(
                 "Select environments for the Kubernetes application stack."
             )
@@ -23,11 +23,11 @@ class KubernetesAppStack(BasicStack):
         self.add_override(
             "provider.kubernetes",
             {
-                "config_path": config.parameters["config_path"],
-                "config_context": config.parameters["config_context"],
+                "config_path": self.config.KUBERNETES_CONFIG_PATH,
+                "config_context": self.config.KUBERNETES_CONFIG_CONTEXT,
             },
         )
-        for workload in config.workloads:
+        for workload in self.config.WORKLOADS:
             environment = workload.environment
             namespace = TerraformResource(
                 self,

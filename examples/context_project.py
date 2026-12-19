@@ -1,28 +1,24 @@
 """One registered stack and service, configured in a separate project."""
 
+from arranger_conf import BasicTfConf
 from arranger_core.configuration import (
     ClusterConfig,
     EnvironmentConfig,
     ProjectConfig,
     ServiceConfig,
-    StackConfig,
-    TenantConfig,
 )
 
-PROJECT = ProjectConfig(
-    tenants=(
-        TenantConfig(
-            "example",
-            cluster="shared",
-            stacks=("state-record",),
-            stack_settings={
-                "state-record": StackConfig(
-                    parameters={"records": [{"name": "inventory", "value": "initial"}]},
-                    backend={"local": {"path": "terraform.tfstate"}},
-                ),
-            },
-        ),
-    ),
+
+class TfConf:
+    class Example(BasicTfConf):
+        CLUSTER = "shared"
+        ALL_STACKS = ["state-record"]
+        BACKEND = {"local": {"path": "terraform.tfstate"}}
+        STATE_RECORDS = [{"name": "inventory", "value": "initial"}]
+
+
+PROJECT = ProjectConfig.from_tf_conf(
+    TfConf,
     clusters=(
         ClusterConfig(
             "shared",

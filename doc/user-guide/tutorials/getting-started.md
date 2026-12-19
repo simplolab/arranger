@@ -5,7 +5,8 @@ Follow the installation steps in the repository README and set
 
 ## Resolve a shared cluster
 
-The example registers the `state-record` Terraform stack for tenant `example`.
+The example enables `state-record` in `TfConf.Example.ALL_STACKS`. The tenant
+class supplies the values through `STATE_RECORDS`.
 Two Kubernetes environments, `preview` and `review`, share the physical
 cluster `shared`. Both select the registered `web` service. They inherit the
 image and port from the cluster and each renders into its own namespace.

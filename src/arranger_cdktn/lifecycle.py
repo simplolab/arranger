@@ -13,6 +13,9 @@ from cdktn import App, TerraformStack
 from arranger_core.context import Stack
 from arranger_core.files import replace_file
 
+from .arranger_terraform_stacks.basic_stack import BasicStack
+from .tenant_config import stack_config
+
 ENGINES = ("terraform", "tofu")
 ACTIONS = {
     "init": "init",
@@ -87,7 +90,15 @@ def _synthesize(stack: Stack, directory: Path) -> Path:
                 for param, output in source.outputs.items()
             }
             stack = replace(stack, parameters=stack.parameters | bindings)
-        construct = stack.construct(app, stack)
+        if stack.tf_conf is not None or (
+            isinstance(stack.construct, type)
+            and issubclass(stack.construct, BasicStack)
+        ):
+            construct = stack.construct(
+                scope=app, ns=stack.name, config=stack_config(stack)
+            )
+        else:
+            construct = stack.construct(app, stack)
         if not isinstance(construct, TerraformStack):
             raise ValueError(
                 f"{stack.construct.__name__} must create a TerraformStack."

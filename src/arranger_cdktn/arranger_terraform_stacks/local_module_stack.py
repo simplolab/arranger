@@ -1,7 +1,7 @@
 from cdktn import TerraformHclModule
 from constructs import Construct
 
-from arranger_core.context import Stack
+from arranger_conf import BasicTfConf
 
 from .basic_stack import BasicStack
 
@@ -9,11 +9,11 @@ from .basic_stack import BasicStack
 class ModuleStack(BasicStack):
     """Select an ordinary Terraform module and its variables from configuration."""
 
-    def __init__(self, scope: Construct, config: Stack):
-        super().__init__(scope, config)
+    def __init__(self, scope: Construct, ns: str, config: type[BasicTfConf]):
+        super().__init__(scope, ns, config)
         TerraformHclModule(
             self,
             "module",
-            source=config.parameters["source"],
-            variables=config.parameters["variables"],
+            source=self.config.MODULE_SOURCE,
+            variables=self.config.MODULE_VARIABLES,
         )
