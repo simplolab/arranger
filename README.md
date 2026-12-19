@@ -2,6 +2,9 @@
 
 Arranger turns a versioned infrastructure configuration into Terraform stacks, Kubernetes manifests and a machine-readable inventory. The same configuration selects what the CLI can build and describes what depends on what.
 
+[Explore the catalog and journal in Arranger View](#run-arranger-view-and-api)
+or start with the CLI below.
+
 Install Python 3.12 or later and Node.js 24. Install Terraform or OpenTofu to run stack lifecycle commands.
 
 ```sh
@@ -29,6 +32,48 @@ arranger tf.order --tenant=example --stack=kubernetes-app
 
 [Run the example with Docker and Terraform](doc/user-guide/tutorials/layered-stacks.md)
 · [User guide](doc/user-guide/README.md)
+
+## Run Arranger View and API
+
+Use Docker, Python 3.12 and Node.js 24. From a fresh checkout run
+
+```sh
+python3.12 -m venv .venv
+. .venv/bin/activate
+python -m pip install -e '.[metadata]' -r api/requirements.txt
+npm --prefix view ci
+npm --prefix view run build
+bash scripts/view.sh
+```
+
+Open [the journal](http://127.0.0.1:5173/operations) or the
+[API reference](http://127.0.0.1:8000/api/docs). The script creates a temporary
+PostgreSQL database, syncs the layered project, synthesizes both Terraform
+stacks and generates manifests for `web` in `preview` and `review`.
+It makes no infrastructure changes. Open **Catalog → Stacks**, select
+`kubernetes-app` and follow **Depends on** to `kind-cluster`. Select **All**
+to see synthesis runs. The catalog describes configured resources. Live
+deployment status requires a separate snapshot source.
+
+Press Ctrl+C to stop the demo and discard its database. Use
+`bash scripts/view.sh --check` for the automated end-to-end check.
+Override the local ports with `ARRANGER_API_PORT` and `ARRANGER_VIEW_PORT`.
+
+### Connect your own project
+
+Install the metadata extra as above. Set `ARRANGER_CONFIG` to your project file
+and supply `ARRANGER_METADATA_WRITER_URL` to the CLI through your environment.
+Run `arranger catalog.sync` to initialize the schema and refresh the catalog.
+Use a dedicated database per project. Each sync deactivates entries missing
+from the current configuration. Terraform operations and Kubernetes generation
+record their results while the writer URL is set. The CLI works without a
+database when the variable is unset.
+
+Give the [API](api/README.md) a separate reader URL in
+`ARRANGER_METADATA_DATABASE_URL` with schema usage and table SELECT privileges.
+See [View](view/README.md) for dashboard setup. Keep both services local or
+behind an authenticated proxy. Anyone with API access can read the catalog
+and operation history.
 
 ## Contributing
 

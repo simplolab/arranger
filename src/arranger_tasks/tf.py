@@ -6,6 +6,7 @@ from pathlib import Path
 from invoke import Collection, task
 
 from arranger_core.context import load_project
+from arranger_metadata.journal import operation
 
 
 @task
@@ -40,7 +41,9 @@ def synth(_ctx, tenant, stack, config=None, output="out"):
     """Generate Terraform JSON for one registered stack."""
     from arranger_cdktn.lifecycle import synthesize
 
-    print(synthesize(load_project(config).stack(tenant, stack), Path(output)))
+    selected = load_project(config).stack(tenant, stack)
+    with operation("terraform", "tf.synth", action="synth", tenant=tenant, stack=stack):
+        print(synthesize(selected, Path(output)))
 
 
 def _execute(
@@ -66,7 +69,15 @@ def _execute(
     for selected in stacks:
         if with_dependencies:
             print(f"{action} {tenant}/{selected.name}", flush=True)
-        execute(selected, action, engine, Path(output), approve=approve)
+        with operation(
+            "terraform",
+            f"tf.{action}",
+            action=action,
+            tenant=tenant,
+            stack=selected.name,
+            engine=engine,
+        ):
+            execute(selected, action, engine, Path(output), approve=approve)
 
 
 @task

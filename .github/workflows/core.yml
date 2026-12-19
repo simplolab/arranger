@@ -40,3 +40,25 @@ jobs:
         env:
           ENGINE: ${{ matrix.engine }}
       - run: python -m build
+
+  view:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: view/package-lock.json
+      - run: python -m pip install '.[metadata]' -r api/requirements.txt
+      - run: python -m unittest discover -s api/tests -t api
+      - run: npm --prefix view ci
+      - run: npm --prefix view test
+      - run: npm --prefix view run build
+      - run: bash scripts/view.sh --check

@@ -18,6 +18,14 @@ def export(_ctx, config=None):
 
 
 @task
+def sync(_ctx, config=None):
+    """Sync the selected project into the PostgreSQL catalog for View."""
+    from arranger_metadata.catalog import sync_catalog
+
+    print(json.dumps(sync_catalog(load_project(config)), indent=2))
+
+
+@task
 def python(_ctx):
     """Run core regression tests from the repository root."""
     subprocess.run([sys.executable, "-m", "pytest"], check=True)
@@ -32,6 +40,7 @@ def autocorrect_black(_ctx):
 
 
 ns = Collection()
+ns.add_collection(Collection("catalog", sync))
 ns.add_collection(tf.ns)
 ns.add_collection(k8s.ns)
 ns.add_collection(Collection("ontology", export))

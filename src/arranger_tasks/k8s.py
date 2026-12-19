@@ -6,6 +6,7 @@ from pathlib import Path
 from invoke import Collection, task
 
 from arranger_core.context import load_project
+from arranger_metadata.journal import operation
 
 
 @task
@@ -33,9 +34,18 @@ def generate(_ctx, environment, services="", config=None, output="out"):
     from arranger_cdk8s.manifests import generate as generate_manifests
 
     selection = tuple(name.strip() for name in services.split(",") if name.strip())
-    print(
-        generate_manifests(load_project(config), environment, selection, Path(output))
-    )
+    project = load_project(config)
+    env = project.environment(environment)
+    names = [service.name for service in project.services_for(environment, selection)]
+    with operation(
+        "deployment",
+        "k8s.arranger-app.generate",
+        action="generate",
+        tenant=env.tenant,
+        environment=environment,
+        services=names,
+    ):
+        print(generate_manifests(project, environment, selection, Path(output)))
 
 
 ns = Collection("k8s", list_services)
