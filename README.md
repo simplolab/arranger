@@ -1,9 +1,22 @@
 # Arranger
 
-Arranger turns a versioned infrastructure configuration into Terraform stacks, Kubernetes manifests and a machine-readable inventory. The same configuration selects what the CLI can build and describes what depends on what.
+Define Terraform stacks and Kubernetes services in Python. Arranger resolves
+dependencies and generates Terraform JSON, Kubernetes manifests and a
+machine-readable inventory. Explore the same project in Arranger View and
+trace each operation back to the CLI command that ran it.
 
-[Explore the catalog and journal in Arranger View](#run-arranger-view-and-api)
-or start with the CLI below.
+[Run the demo](#run-arranger-view-and-api) · [Try the CLI](#try-the-cli) · [Layered stacks](#deploy-a-stack-on-another-stack) · [User guide](doc/user-guide/README.md)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="doc/screenshots/stack-dark.jpg">
+  <img src="doc/screenshots/stack-light.jpg" alt="Arranger View shows kubernetes-app depending on kind-cluster, with the web service under both preview and review." width="1280">
+</picture>
+
+In the [layered example](examples/layered_project.py), `kind-cluster` owns the
+cluster. The `kubernetes-app` stack reads its outputs and deploys `web` into
+two namespaces. You can update the application independently of the cluster.
+
+## Try the CLI
 
 Install Python 3.12 or later and Node.js 24. Install Terraform or OpenTofu to run stack lifecycle commands.
 
@@ -20,9 +33,8 @@ arranger k8s.arranger-app.generate --environment=preview
 
 ## Deploy a stack on another stack
 
-The [layered example](examples/layered_project.py) creates a local Kubernetes
-cluster and installs the same web service into two namespaces. The application
-reads the cluster's Terraform outputs and can be updated independently.
+Ask Arranger which stacks must run first. It follows the output references
+in the project configuration and returns the deployment order.
 
 ```sh
 export ARRANGER_CONFIG=examples/layered_project.py
@@ -31,7 +43,6 @@ arranger tf.order --tenant=example --stack=kubernetes-app
 ```
 
 [Run the example with Docker and Terraform](doc/user-guide/tutorials/layered-stacks.md)
-· [User guide](doc/user-guide/README.md)
 
 ## Run Arranger View and API
 
@@ -46,14 +57,38 @@ npm --prefix view run build
 bash scripts/view.sh
 ```
 
-Open [the journal](http://127.0.0.1:5173/operations) or the
-[API reference](http://127.0.0.1:8000/api/docs). The script creates a temporary
-PostgreSQL database, syncs the layered project, synthesizes both Terraform
-stacks and generates manifests for `web` in `preview` and `review`.
-It makes no infrastructure changes. Open **Catalog → Stacks**, select
-`kubernetes-app` and follow **Depends on** to `kind-cluster`. Select **All**
-to see synthesis runs. The catalog describes configured resources. Live
-deployment status requires a separate snapshot source.
+Open [the journal](http://127.0.0.1:5173/operations) to see four successful
+runs. Arranger synthesized two Terraform stacks and generated Kubernetes
+manifests for `web` in `preview` and `review`. The demo uses a temporary
+PostgreSQL database and makes no infrastructure changes.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="doc/screenshots/journal-dark.jpg">
+    <img src="doc/screenshots/journal-light.jpg" alt="Four successful journal entries, with two Kubernetes manifest generations and two Terraform synthesis runs." width="646">
+  </picture>
+</p>
+
+<details>
+<summary>Inspect a run from the CLI command to the final event</summary>
+
+Expand the `k8s generate` row for `review`. The command, service, environment
+and both events share one operation ID. Follow **audit** to see the CLI invocation.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="doc/screenshots/operation-dark.jpg">
+    <img src="doc/screenshots/operation-light.jpg" alt="The generate command for web in review succeeded. Its event chain shows deployment.started and deployment.finished." width="646">
+  </picture>
+</p>
+
+</details>
+
+To explore the stack pictured above, open [kubernetes-app](http://127.0.0.1:5173/tenant/example/stacks/kubernetes-app?scope=all)
+and follow **Depends on** to `kind-cluster`. Select **All** to include synthesis
+runs. The catalog describes configured resources. Live deployment status
+requires a separate snapshot source. The [API reference](http://127.0.0.1:8000/api/docs)
+lets you query the same data.
 
 Press Ctrl+C to stop the demo and discard its database. Use
 `bash scripts/view.sh --check` for the automated end-to-end check.
