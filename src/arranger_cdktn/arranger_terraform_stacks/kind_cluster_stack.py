@@ -27,5 +27,16 @@ class KindClusterStack(BasicStack):
         cluster.add_override("wait_for_ready", True)
         cluster.add_override("node_image", self.config.KIND_NODE_IMAGE)
         cluster.add_override("kubeconfig_path", '${abspath("kubeconfig")}')
+        if feature_gates := getattr(self.config, "KIND_FEATURE_GATES", None):
+            cluster.add_override(
+                "kind_config",
+                [
+                    {
+                        "kind": "Cluster",
+                        "api_version": "kind.x-k8s.io/v1alpha4",
+                        "feature_gates": feature_gates,
+                    }
+                ],
+            )
         for field in ("kubeconfig_path", "context_name"):
             TerraformOutput(self, field, value=cluster.get_string_attribute(field))

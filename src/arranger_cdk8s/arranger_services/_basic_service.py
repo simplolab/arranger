@@ -36,8 +36,8 @@ class BasicService(Construct):
             "spec": {"containers": [container]},
         }
 
-    def deployment(self, container: dict, replicas: int) -> None:
-        self.object(
+    def deployment(self, container: dict, replicas: int) -> ApiObject:
+        return self.object(
             self.config.name,
             "apps/v1",
             "Deployment",

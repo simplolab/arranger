@@ -65,6 +65,12 @@ arranger tf.order --tenant=example --stack=kubernetes-app
 
 [Run the example with Docker and Terraform](doc/user-guide/tutorials/layered-stacks.md)
 
+## Run Release Board on CloudNativePG
+
+Deploy a local cluster, a PostgreSQL database per environment and a small web
+app that records releases. Add a release in preview and roll out the web
+deployment to see the record persist. [Follow the CNPG tutorial](doc/user-guide/tutorials/cnpg-release-board.md).
+
 ## Run Arranger View and API
 
 Use Docker, Python 3.12 and Node.js 24. From a fresh checkout run

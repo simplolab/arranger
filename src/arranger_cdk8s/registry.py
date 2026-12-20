@@ -16,6 +16,12 @@ def valid_services() -> Mapping[str, ConstructDefinition]:
             "worker": ConstructDefinition(
                 f"{_PACKAGE}.worker:WorkerService", {"replicas": 1}
             ),
+            "postgres": ConstructDefinition(f"{_PACKAGE}.postgres:CloudNativePostgres"),
+            "release-board": ConstructDefinition(
+                f"{_PACKAGE}.release_board:ReleaseBoard",
+                {"replicas": 1},
+                depends_on=("postgres",),
+            ),
             "scheduled": ConstructDefinition(f"{_PACKAGE}.scheduled:ScheduledJob"),
         }
     )
