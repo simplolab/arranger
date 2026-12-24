@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from graphlib import CycleError, TopologicalSorter
 from importlib import import_module
@@ -371,9 +373,29 @@ class Project:
         return inventory
 
 
+_active_project: ContextVar[Project | None] = ContextVar(
+    "arranger_project", default=None
+)
+
+
+@contextmanager
+def project_scope(project: Project):
+    """Keep built-in and nested tasks on the same resolved project for this run."""
+    token = _active_project.set(project)
+    try:
+        yield
+    finally:
+        _active_project.reset(token)
+
+
 def load_project(reference: str | None = None) -> Project:
     from .configuration import ProjectConfig
 
+    active = _active_project.get()
+    if active is not None:
+        if reference is not None:
+            raise ValueError("Cannot override a bound project with --config.")
+        return active
     reference = reference or os.getenv("ARRANGER_CONFIG")
     if not reference:
         raise ValueError("Set ARRANGER_CONFIG or pass --config to select a project.")

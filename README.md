@@ -40,16 +40,30 @@ Install Python 3.12 or later and Node.js 24. Install Terraform or OpenTofu to ru
 python3 -m venv .venv
 . .venv/bin/activate
 pip install -e '.[test]'
-export ARRANGER_CONFIG=examples/context_project.py
-arranger ontology.export
-arranger tf.list-stacks
-arranger tf.synth --tenant=example --stack=state-record
-arranger k8s.arranger-app.generate --environment=preview
+arranger ontology.export --config examples/context_project.py
+arranger tf.list-stacks --config examples/context_project.py
+arranger tf.synth --config examples/context_project.py --tenant=example --stack=state-record
+arranger k8s.arranger-app.generate --config examples/context_project.py --environment=preview
 ```
 
 The last command writes the service chart to
 `out/kubernetes/preview/web.k8s.yaml` and the selected manifests to
 `out/kubernetes/preview.yaml`.
+
+## Package your own project
+
+Install the [example project](examples/project_plugin) in a fresh virtual
+environment with jq available. Keep it separate from the file-based examples.
+Its Python package registers both the project
+configuration and the task collection. The CLI resolves the tenant from the
+environment and passes the selected service to the task.
+
+```sh
+python -m pip install . ./examples/project_plugin
+arranger quality.check-replicas --environment review --service web --minimum 2
+```
+
+[Register a project plugin and receive a resolved target](doc/user-guide/explanation/tasks.md#install-a-project-plugin)
 
 ## Wrap a CLI tool
 
@@ -77,8 +91,7 @@ Ask Arranger which stacks must run first. It follows the output references
 in the project configuration and returns the deployment order.
 
 ```sh
-export ARRANGER_CONFIG=examples/layered_project.py
-arranger tf.order --tenant=example --stack=kubernetes-app
+arranger tf.order --config examples/layered_project.py --tenant=example --stack=kubernetes-app
 # ["kind-cluster", "kubernetes-app"]
 ```
 

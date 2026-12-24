@@ -12,9 +12,10 @@ from arranger_automation.sdlc.task_audit import add_audited_task
 from arranger_core.context import load_project
 
 from . import k8s, tf, layers
-from .extensions import TaskCollection
+from .extensions import TaskCollection, TaskTarget
+from .plugins import ProjectPlugin, installed_project
 
-__all__ = ["TaskCollection", "main", "ns"]
+__all__ = ["ProjectPlugin", "TaskCollection", "TaskTarget", "main", "ns"]
 
 
 @task
@@ -68,6 +69,10 @@ ns = _collection()
 
 def main(*extensions: Collection):
     reference = os.environ.get("ARRANGER_TASKS")
+    if not extensions and not reference and not os.getenv("ARRANGER_CONFIG"):
+        plugin = installed_project()
+        if plugin is not None:
+            return plugin.run()
     if reference and not extensions:
         module, delimiter, attribute = reference.partition(":")
         if not module or not delimiter or not attribute:

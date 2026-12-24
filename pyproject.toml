@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "arranger"
-version = "0.20.0.dev0"
+version = "0.20.0.dev1"
 description = "Infrastructure context, Terraform stack lifecycle, and Kubernetes manifests"
 readme = "README.md"
 requires-python = ">=3.12"

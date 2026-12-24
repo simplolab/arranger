@@ -1,7 +1,8 @@
 """Public Invoke collection for project-owned tools."""
 
+from dataclasses import dataclass
 from functools import wraps
-from inspect import signature
+from inspect import Parameter, signature
 import os
 import re
 import subprocess
@@ -13,7 +14,15 @@ from arranger_automation.sdlc.task_audit import (
     add_audited_task,
     contribute_execution_context,
 )
-from arranger_core.context import load_project
+from arranger_core.context import (
+    Environment,
+    Project,
+    Service,
+    Stack,
+    Tenant,
+    find,
+    load_project,
+)
 from arranger_globals import to_kebab
 from arranger_metadata.journal import operation
 
@@ -53,22 +62,74 @@ def _revision():
     }
 
 
+@dataclass(frozen=True)
+class TaskTarget:
+    """Resolved objects for task code. Only identifiers are published to the journal."""
+
+    project: Project
+    tenant: Tenant
+    environment: Environment | None = None
+    service: Service | None = None
+    stack: Stack | None = None
+
+    def metadata(self):
+        fields = {"tenant": self.tenant.name}
+        if self.environment:
+            fields.update(
+                environment=self.environment.name, namespace=self.environment.namespace
+            )
+        if self.service:
+            fields["services"] = [self.service.name]
+        if self.stack:
+            fields["stack"] = self.stack.name
+        return fields
+
+
 def _resolve_target(target, arguments):
     if not target:
-        return {}
+        return None
     project = load_project(arguments.get("config"))
     if target == "stack":
         stack = project.stack(arguments["tenant"], arguments["stack"])
-        return {"tenant": stack.tenant, "stack": stack.name}
+        return TaskTarget(
+            project, find(project.tenants, stack.tenant, "tenant"), stack=stack
+        )
     env = project.environment(arguments["environment"])
-    fields = {"tenant": env.tenant, "environment": env.name, "namespace": env.namespace}
+    tenant = find(project.tenants, env.tenant, "tenant")
+    service = None
     if target == "service":
         name = arguments["service"]
         if name == "all-services" or name in env.service_groups:
             raise ValueError("A service target requires a single service ID.")
         (service,) = project.services_for(env.name, (name,))
-        fields["services"] = [service.name]
-    return fields
+    return TaskTarget(project, tenant, env, service)
+
+
+def _cli_signature(parameters, selectors, target):
+    """Invoke sees selector flags in place of a keyword-only TaskTarget."""
+    param = parameters.parameters.get("target")
+    if not param or param.annotation not in (TaskTarget, "TaskTarget"):
+        for field in selectors:
+            if field not in parameters.parameters:
+                raise ValueError(
+                    f"Missing task parameter {field!r} for {target} target."
+                )
+        return parameters
+    if (
+        not selectors
+        or param.kind != Parameter.KEYWORD_ONLY
+        or param.default is not Parameter.empty
+    ):
+        raise ValueError(
+            "Use a required keyword-only target: TaskTarget with a declared target."
+        )
+    if any(field in parameters.parameters for field in selectors):
+        raise ValueError("TaskTarget already supplies the target selectors.")
+    flags = [Parameter(name, Parameter.KEYWORD_ONLY) for name in selectors]
+    exposed = list(parameters.parameters.values())
+    index = exposed.index(param)
+    exposed[index : index + 1] = flags
+    return parameters.replace(parameters=exposed)
 
 
 class TaskCollection(Collection):
@@ -95,12 +156,8 @@ class TaskCollection(Collection):
         }
 
         def register(func):
-            parameters = signature(func)
-            for field in targets[target]:
-                if field not in parameters.parameters:
-                    raise ValueError(
-                        f"Missing task parameter {field!r} for {target} target."
-                    )
+            original = signature(func)
+            parameters = _cli_signature(original, targets[target], target)
             name = to_kebab(options.get("name") or func.__name__)
             qualified = f"{self.name}.{name}"
             reserved = {name}
@@ -121,7 +178,13 @@ class TaskCollection(Collection):
                 with operation("tool", qualified, **details) as event:
                     try:
                         event["failure_stage"] = "validation"
-                        details.update(_resolve_target(target, bound.arguments))
+                        resolved = _resolve_target(target, bound.arguments)
+                        if resolved is not None:
+                            details.update(resolved.metadata())
+                        if parameters is not original:
+                            for field in targets[target]:
+                                kwargs.pop(field)
+                            kwargs["target"] = resolved
                         event.update(details)
                         event.pop("failure_stage")
                         result = func(*args, **kwargs)
@@ -136,7 +199,11 @@ class TaskCollection(Collection):
                     finally:
                         contribute_execution_context(metadata)
 
-            command = invoke_task(**options)(run)
+            run.__signature__ = parameters
+            task_options = dict(options)
+            if parameters is not original:
+                task_options.setdefault("positional", [])
+            command = invoke_task(**task_options)(run)
             add_audited_task(self, command, name=name, namespace=self.name)
             return command
 

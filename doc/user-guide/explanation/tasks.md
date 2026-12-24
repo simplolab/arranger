@@ -128,6 +128,101 @@ link in that environment, then the operator stack in its tenant. With a
 metadata writer configured, generation, Terraform applies, namespace
 creation, manifest applies and readiness checks share one task invocation.
 
+## Install a project plugin
+
+A project can own its configuration, task collections and dependencies in a
+Python package. [Board Ops](../../../examples/project_plugin) is a standalone
+example. It uses the same service settings for a jq policy and manifest
+generation. Try it from the repository root with Python 3.12+, Node.js and jq
+in a fresh virtual environment.
+
+```sh
+python -m pip install . ./examples/project_plugin
+arranger quality.check-replicas --environment review --service web --minimum 2
+arranger k8s.arranger-app.generate --environment review --services web
+arranger tf.synth --tenant demo --stack state-record
+```
+
+The check passes in review and fails in preview, which inherits the default
+of one replica. The commands work from any directory. The generated output
+is relative to the working directory. Keep a consistent output path for
+Terraform state.
+
+### Bind the project in Python
+
+The package exports an application object. Import collections from your own
+package or from other installed packages. Keep project-specific imports in
+your own namespace. Avoid shipping files in the core's Python packages.
+
+```python
+from arranger_core.configuration import ProjectConfig
+from arranger_tasks import ProjectPlugin
+
+from .config import K8sConf, TfConf
+from .policies import quality
+
+app = ProjectPlugin(
+    project=ProjectConfig.from_conf(TfConf, K8sConf),
+    tasks=(quality,),
+)
+```
+
+The plugin accepts a `ProjectConfig` or a resolved `Project`. For custom stack
+or service registries, pass the result of `config.resolve(registries)`.
+One resolved project is bound for the duration of a CLI run, including
+nested tasks. The previous context is restored on exit, even on failure.
+
+Register the object in the project package's `pyproject.toml`.
+
+```toml
+[project.entry-points."arranger.projects"]
+board = "board_ops:app"
+
+[project.scripts]
+board-ops = "board_ops:app.run"
+```
+
+The first entry enables discovery by `arranger`. The second creates a
+dedicated command that always uses this project. For a shared environment,
+you can omit discovery and use only the dedicated command.
+
+Install only trusted plugins. Discovery imports Python code from the
+installed entry point. With several registered projects, `arranger` stops
+before importing any of them. Use a project command or an isolated virtual
+environment. The legacy `ARRANGER_CONFIG` and `ARRANGER_TASKS` variables
+bypass discovery, as do collections passed to `main(...)`. A bound project
+rejects a conflicting `--config`.
+
+### Receive a resolved target
+
+Declare a required keyword-only `target: TaskTarget`. The decorator exposes
+the appropriate selectors to Invoke and passes the resolved objects into
+the Python function. Existing functions with explicit selector parameters
+continue to work.
+
+```python
+from arranger_tasks import TaskCollection, TaskTarget
+
+quality = TaskCollection("quality")
+
+@quality.task(tool="policy", action="inspect", target="service", read_only=True)
+def inspect_service(ctx, *, target: TaskTarget):
+    print(target.tenant.name, target.environment.namespace)
+    print(target.service.parameters["replicas"])
+```
+
+A service target receives `--environment` and `--service`. An environment
+target receives only `--environment`. A stack target receives `--tenant`
+and `--stack`. A target has a project and tenant, plus the applicable
+environment, service or stack. The wrapper sends target identifiers to
+the journal and keeps the full configuration in the process. The task
+author still controls output and any custom metadata. The same audit,
+error handling and delivery rules apply to plugin and legacy tool tasks.
+
+To reproduce the installed-package smoke test, run
+`bash scripts/check-project-plugin.sh` after installing the example.
+It runs outside the checkout with configuration variables unset.
+
 ## Add a tool
 
 Use `TaskCollection` from the public `arranger_tasks` package. A collection

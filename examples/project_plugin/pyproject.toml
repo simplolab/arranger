@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "board-ops"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["arranger==0.20.0.dev1"]
+
+[project.entry-points."arranger.projects"]
+board = "board_ops:app"
+
+[project.scripts]
+board-ops = "board_ops:app.run"
+
+[tool.setuptools.packages.find]
+where = ["src"]
