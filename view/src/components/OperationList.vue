@@ -151,6 +151,12 @@
             >
               {{ resourceChangeMark(op).text }}
             </span>
+            <template v-if="operationKind(op) === 'tool'">
+              <span class="text-xs font-medium text-slate-500">{{ op.payload.read_only ? "Read-only" : "Mutating" }}</span>
+              <span v-if="op.payload.git_commit" class="font-mono text-xs text-slate-500" :title="op.payload.git_commit">
+                {{ [op.payload.git_branch, op.payload.git_commit.slice(0, 7)].filter(Boolean).join(" · ") }}
+              </span>
+            </template>
             <span v-if="manualSummary(op)" class="text-sm font-medium text-slate-800">{{ manualSummary(op) }}</span>
             <a
               v-if="op.payload?.issue && manualSummary(op) && !row.issue"

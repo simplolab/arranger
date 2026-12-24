@@ -82,7 +82,7 @@
                 <span>
                   <span class="text-[10px] uppercase tracking-wider text-slate-400">by</span>
                   {{ " " }}
-                  <span class="font-medium text-slate-700">{{ row.aws_caller || "unknown" }}</span>
+                  <span class="font-medium text-slate-700">{{ row.aws_caller || row.origin?.name || row.os_user || "unknown" }}</span>
                   <template v-if="row.ansible?.ci_user">
                     {{ " " }}<span class="text-slate-400">· CI</span>
                     {{ " " }}<span class="font-medium text-slate-700">{{ row.ansible.ci_user }}</span>
@@ -120,8 +120,14 @@
               <dl class="grid gap-2 sm:grid-cols-[7rem_1fr]">
                 <dt class="text-[10px] uppercase tracking-wider text-slate-400">Command</dt>
                 <dd class="min-w-0 break-all font-mono">{{ row.cli_command || "—" }}</dd>
-                <dt class="text-[10px] uppercase tracking-wider text-slate-400">AWS profile</dt>
-                <dd>{{ row.aws_profile || "—" }}</dd>
+                <template v-if="row.tool">
+                  <dt class="text-[10px] uppercase tracking-wider text-slate-400">Tool</dt>
+                  <dd class="font-mono">{{ row.tool }}</dd>
+                </template>
+                <template v-if="row.aws_profile">
+                  <dt class="text-[10px] uppercase tracking-wider text-slate-400">AWS profile</dt>
+                  <dd>{{ row.aws_profile }}</dd>
+                </template>
                 <dt class="text-[10px] uppercase tracking-wider text-slate-400">Started</dt>
                 <dd>{{ formatTime(row.started_at) }}</dd>
                 <dt class="text-[10px] uppercase tracking-wider text-slate-400">Finished</dt>

@@ -392,13 +392,16 @@
               </h2>
               <ul class="mt-2 space-y-1">
                 <li
-                  v-for="(dep, index) in service.dependencies || []"
+                  v-for="(dep, index) in dependencyRows"
                   :key="index"
                   class="-mx-1 rounded-md px-1 py-0.5 text-xs text-slate-600 transition hover:bg-slate-100"
                 >
-                  {{ dep.service_a }} → {{ dep.service_b }} ({{ dep.relation_type }})
+                  <span v-if="dep.scope" class="mr-2 text-slate-400">{{ dep.scope }}</span>
+                  {{ dep.label }}
+                  <RouterLink v-if="dep.to" :to="dep.to" class="ml-1 font-mono text-blue-600 hover:underline">{{ dep.target }}</RouterLink>
+                  <span v-else-if="dep.target" class="ml-1 font-mono">{{ dep.target }}</span>
                 </li>
-                <li v-if="!(service.dependencies || []).length" class="text-xs text-slate-400">
+                <li v-if="!dependencyRows.length" class="text-xs text-slate-400">
                   None recorded
                 </li>
               </ul>
@@ -528,6 +531,7 @@ import { SERVICE_STAND_SCOPE_OPTIONS, emptyOpsText, keepPageWindow, parseOpsDays
 import { opsStatusQuery, parseOpsStatusFilter } from "@/utils/opsFilters";
 import { allStandsServiceTo, serviceCrumbs } from "@/utils/pagePath";
 import { sourceRows as sourceRowsFor, serviceImageNames, isNamespaceService } from "@/utils/sourceImage.js";
+import { serviceDependencies } from "@/utils/serviceDependencies.js";
 import { arrangerSourceRows } from "@/utils/configSource.js";
 
 const SERVICE_SPLIT_KEY = "arranger-view.service-split";
@@ -558,6 +562,10 @@ const serviceEmptyText = computed(() =>
 );
 const serviceStandScope = computed(() => parseServiceStandScope(route.query));
 const service = computed(() => store.serviceDetail);
+const dependencyRows = computed(() =>
+  serviceDependencies(service.value?.dependencies, serviceName.value, envName.value,
+    (name) => store.environmentByName(name)?.tenant)
+);
 // The image name is on the stand line in the header; a row with no repository would be empty.
 const repoSourceRows = computed(() => sourceRowsFor(service.value, envName.value).filter((row) => row.repo));
 const arrangerRows = computed(() =>

@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import re
 from typing import Any
 
-from arranger_cdktn.registry import stack_definition
-from arranger_conf import BasicTfConf
+from arranger_conf import BasicK8sConf, BasicServiceConf, BasicTfConf
+from arranger_globals import ByEnvironment, ByTenant
 
 from .context import (
     Cluster,
@@ -17,14 +16,11 @@ from .context import (
     Project,
     Service,
     Stack,
-    StackSource,
     Tenant,
-    Workload,
     check_name,
-    find,
     index_by_name,
 )
-from .registry import ConstructDefinition, Registries, builtin_registries
+from .registry import Registries, builtin_registries
 
 
 @dataclass(frozen=True)
@@ -128,6 +124,71 @@ class EnvironmentConfig:
     service_overrides: dict[str, ServiceConfig] = field(default_factory=dict)
     labels: dict[str, str] = field(default_factory=dict)
     service_groups: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    auto_deploy_from_main_branch: bool = False
+    auto_deploy_excluded_services: tuple[str, ...] = ()
+
+    @classmethod
+    def from_k8s_conf(
+        cls,
+        config: type[BasicK8sConf],
+        *,
+        tenant: str | None = None,
+        registries: Registries | None = None,
+    ) -> EnvironmentConfig:
+        name = config.ENVIRONMENT
+        tenant = tenant or getattr(config, "TENANT", None)
+        if not tenant:
+            raise ValueError(
+                f"Set TENANT or register the owner of environment {name!r}."
+            )
+        if not isinstance(config.ALL_SERVICES, (list, tuple, dict)):
+            raise ValueError(f"{name}.ALL_SERVICES must contain service IDs.")
+        groups = {}
+        for alias, members in (
+            ("all-ui", config.UI_SERVICES),
+            ("all-core", config.CORE_SERVICES),
+        ):
+            if members:
+                groups[alias] = tuple(members)
+        overrides = deepcopy(config.SERVICE_OVERRIDES)
+        services = (registries or builtin_registries()).services
+        for service_name in config.ALL_SERVICES:
+            if service_name not in services:
+                continue
+            definition = services[service_name]
+            class_name = (
+                definition.construct.rpartition(":")[2]
+                if isinstance(definition.construct, str)
+                else definition.construct.__name__
+            )
+            service_config = getattr(config, class_name, None)
+            if service_config is None:
+                continue
+            if not isinstance(service_config, type) or not issubclass(
+                service_config, BasicServiceConf
+            ):
+                raise ValueError(f"{name}.{class_name} must extend BasicServiceConf.")
+            parameters = {
+                attr.lower(): deepcopy(getattr(service_config, attr))
+                for attr in dir(service_config)
+                if attr.isupper() and not attr.startswith("_")
+            }
+            if service_name in overrides:
+                raise ValueError(
+                    f"Duplicate settings for {service_name!r} in {name!r}."
+                )
+            overrides[service_name] = ServiceConfig(parameters=parameters)
+        return cls(
+            name,
+            tenant,
+            config.NAMESPACE or name,
+            tuple(config.ALL_SERVICES),
+            overrides,
+            deepcopy(config.LABELS),
+            groups,
+            config.AUTO_DEPLOY_FROM_MAIN_BRANCH,
+            tuple(config.AUTO_DEPLOY_EXCLUDED_SERVICES),
+        )
 
     def __post_init__(self):
         for name in (self.name, self.tenant, self.namespace):
@@ -163,13 +224,97 @@ class ProjectConfig:
             clusters = tuple(ClusterConfig(name) for name in names)
         return cls(tenants=tenants, clusters=clusters, environments=environments)
 
+    @classmethod
+    def from_conf(
+        cls,
+        tf_conf: type,
+        k8s_conf: type,
+        *,
+        clusters: tuple[ClusterConfig, ...] | None = None,
+        arranger_conf: type | None = None,
+        registries: Registries | None = None,
+    ) -> ProjectConfig:
+        """Join tenant, infrastructure and environment configuration registries."""
+        owners = {}
+        if arranger_conf is not None:
+            for tenant_name, info in arranger_conf.TENANTS.items():
+                check_name(tenant_name)
+                for environment in info.get("environments", ()):
+                    check_name(environment)
+                    if environment in owners:
+                        raise ValueError(
+                            f"Environment {environment!r} belongs to more than one tenant."
+                        )
+                    owners[environment] = tenant_name
+        environments = []
+        for config in vars(k8s_conf).values():
+            if not (
+                isinstance(config, type)
+                and issubclass(config, BasicK8sConf)
+                and config.ALL_SERVICES is not None
+            ):
+                continue
+            owner = owners.get(config.ENVIRONMENT)
+            declared = getattr(config, "TENANT", None)
+            if owner and declared and owner != declared:
+                raise ValueError(
+                    f"Conflicting tenant for environment {config.ENVIRONMENT!r}."
+                )
+            environments.append(
+                EnvironmentConfig.from_k8s_conf(
+                    config, tenant=owner, registries=registries
+                )
+            )
+        project = cls.from_tf_conf(
+            tf_conf, clusters=clusters, environments=tuple(environments)
+        )
+        if arranger_conf is not None:
+            known_tenants = {tenant.name for tenant in project.tenants}
+            extra_tenants = set(arranger_conf.TENANTS) - known_tenants
+            if extra_tenants:
+                raise ValueError(
+                    f"Unknown tenants in ArrangerConf: {', '.join(sorted(extra_tenants))}."
+                )
+            configured = {env.name for env in project.environments}
+            missing = set(owners) - configured
+            if missing:
+                raise ValueError(
+                    f"Unknown environments in ArrangerConf: {', '.join(sorted(missing))}."
+                )
+            tenants = []
+            for tenant in project.tenants:
+                record = arranger_conf.TENANTS.get(tenant.name, {})
+                cluster_name = record.get("cluster_name")
+                if cluster_name and tenant.cluster and cluster_name != tenant.cluster:
+                    raise ValueError(f"Conflicting cluster for tenant {tenant.name!r}.")
+                tenants.append(
+                    replace(
+                        tenant,
+                        description=record.get("description", tenant.description),
+                        cluster=cluster_name or tenant.cluster,
+                    )
+                )
+            project = replace(project, tenants=tuple(tenants))
+            existing = {cluster.name for cluster in project.clusters}
+            additional = tuple(
+                ClusterConfig(name)
+                for name in dict.fromkeys(
+                    tenant.cluster
+                    for tenant in tenants
+                    if tenant.cluster and tenant.cluster not in existing
+                )
+            )
+            project = replace(project, clusters=(*project.clusters, *additional))
+        return project
+
     def resolve(self, registries: Registries | None = None) -> Project:
         catalog = registries if registries is not None else builtin_registries()
         for definitions in (self.tenants, self.clusters, self.environments):
             index_by_name(definitions)
         for cluster in self.clusters:
             for name in cluster.service_defaults:
-                _registered(catalog.services, name, "service")
+                if name not in catalog.services:
+                    raise ValueError(f"Unknown registered service {name!r}.")
         tenants = [ByTenant(self, tenant.name, catalog) for tenant in self.tenants]
         environments = [
             ByEnvironment(self, environment.name, catalog)
@@ -184,190 +329,7 @@ class ProjectConfig:
                 for name in context.config.stacks
             ),
             services=tuple(
-                context.service(name)
-                for context in environments
-                for name in context.config.services
+                service for context in environments for service in context.services()
             ),
             clusters=tuple(Cluster(cluster.name) for cluster in self.clusters),
-        )
-
-
-def _registered(
-    definitions: Mapping[str, ConstructDefinition], name: str, kind: str
-) -> ConstructDefinition:
-    if name not in definitions:
-        raise ValueError(f"Unknown registered {kind} {name!r}.")
-    return definitions[name]
-
-
-def _check_allowlist(
-    names: tuple[str, ...], overrides: Mapping[str, Any], kind: str, scope: str
-) -> None:
-    if len(set(names)) != len(names):
-        raise ValueError(f"Duplicate {kind} in the allowlist for {scope!r}.")
-    extra = overrides.keys() - set(names)
-    if extra:
-        raise ValueError(
-            f"{kind.capitalize()} overrides outside the allowlist for {scope!r}: {', '.join(sorted(extra))}."
-        )
-
-
-def _overlay(base: Mapping[str, Any], overrides: Mapping[str, Any]) -> dict[str, Any]:
-    values = deepcopy(dict(base))
-    for key, value in overrides.items():
-        if (
-            isinstance(value, Mapping)
-            and key in values
-            and isinstance(values[key], Mapping)
-        ):
-            values[key] = _overlay(values[key], value)
-        else:
-            values[key] = deepcopy(value)
-    return values
-
-
-class ByTenant:
-    """Resolve the selected tenant, its physical cluster, and its allowed stacks."""
-
-    def __init__(
-        self, project: ProjectConfig, name: str, registries: Registries | None = None
-    ):
-        self.project = project
-        self.config = find(project.tenants, name, "tenant")
-        self.registries = registries if registries is not None else builtin_registries()
-        self.cluster = (
-            find(project.clusters, self.config.cluster, "cluster")
-            if self.config.cluster is not None
-            else None
-        )
-        _check_allowlist(self.config.stacks, self.config.stack_settings, "stack", name)
-
-    @property
-    def tenant(self) -> Tenant:
-        return Tenant(self.config.name, self.config.description, self.config.cluster)
-
-    def _backend(self, name: str) -> dict:
-        settings = self.config.stack_settings.get(name)
-        if settings is not None and settings.backend is not None:
-            return deepcopy(settings.backend)
-        return deepcopy(self.config.backend)
-
-    def _sources(self, settings: StackConfig) -> dict[str, StackSource]:
-        outputs: dict[str, dict[str, str]] = {}
-        for parameter, ref in settings.inputs.items():
-            if parameter in settings.parameters:
-                raise ValueError(
-                    f"Conflicting value and stack output for {parameter!r}."
-                )
-            if ref.stack not in self.config.stacks:
-                raise ValueError(
-                    f"Unknown stack dependency {ref.stack!r} for {self.config.name}."
-                )
-            outputs.setdefault(ref.stack, {})[parameter] = ref.name
-        return {
-            name: StackSource(self._backend(name), bindings)
-            for name, bindings in outputs.items()
-        }
-
-    def _workloads(self, names: tuple[str, ...]) -> tuple[Workload, ...]:
-        workloads = []
-        namespaces = set()
-        for name in names:
-            context = ByEnvironment(self.project, name, self.registries)
-            if context.config.tenant != self.config.name:
-                raise ValueError(f"Environment {name!r} belongs to another tenant.")
-            if context.config.namespace in namespaces:
-                raise ValueError(
-                    f"Duplicate namespace {context.config.namespace!r} in stack."
-                )
-            namespaces.add(context.config.namespace)
-            services = tuple(context.service(key) for key in context.config.services)
-            workloads.append(Workload(context.environment, services))
-        return tuple(workloads)
-
-    def stack(self, name: str) -> Stack:
-        if name not in self.config.stacks:
-            raise ValueError(
-                f"Stack {name!r} is outside the allowlist for tenant {self.config.name!r}."
-            )
-        tf_conf = self.config.tf_conf
-        if tf_conf is None:
-            definition = _registered(self.registries.stacks, name, "stack")
-        else:
-            check_name(name)
-            if name not in tf_conf.VALID_STACKS:
-                raise ValueError(
-                    f"{tf_conf.TENANT}: {name!r} is missing from VALID_STACKS."
-                )
-            definition = stack_definition(name, tf_conf.VALID_STACKS[name])
-        settings = self.config.stack_settings.get(name, StackConfig())
-        return Stack(
-            name=name,
-            tenant=self.config.name,
-            construct=definition.implementation(self.config.name),
-            parameters=_overlay(definition.defaults, settings.parameters),
-            dependencies=definition.dependencies(settings.dependencies),
-            prevent_destroy=(
-                tf_conf.PREVENT_DESTROY if tf_conf else settings.prevent_destroy
-            ),
-            tf_conf=tf_conf,
-            description=tf_conf.VALID_STACKS[name]["description"] if tf_conf else None,
-            backend=self._backend(name),
-            sources=self._sources(settings),
-            cluster=self.config.cluster,
-            workloads=self._workloads(settings.environments),
-        )
-
-
-class ByEnvironment:
-    """Resolve the selected environment through its tenant and shared cluster."""
-
-    def __init__(
-        self, project: ProjectConfig, name: str, registries: Registries | None = None
-    ):
-        self.config = find(project.environments, name, "environment")
-        self.tenant = ByTenant(project, self.config.tenant, registries)
-        if self.tenant.cluster is None:
-            raise ValueError(
-                f"Environment {name!r} requires a physical cluster for tenant {self.config.tenant!r}."
-            )
-        self.cluster = self.tenant.cluster
-        _check_allowlist(
-            self.config.services, self.config.service_overrides, "service", name
-        )
-
-    @property
-    def environment(self) -> Environment:
-        return Environment(
-            self.config.name,
-            self.config.tenant,
-            self.config.namespace,
-            self.cluster.labels | self.config.labels,
-            deepcopy(self.config.service_groups),
-        )
-
-    def service(self, name: str) -> Service:
-        if name not in self.config.services:
-            raise ValueError(
-                f"Service {name!r} is outside the allowlist for environment {self.config.name!r}."
-            )
-        definition = _registered(self.tenant.registries.services, name, "service")
-        defaults = (
-            self.cluster.service_defaults[name]
-            if name in self.cluster.service_defaults
-            else {}
-        )
-        settings = (
-            self.config.service_overrides[name]
-            if name in self.config.service_overrides
-            else ServiceConfig()
-        )
-        return Service(
-            name=name,
-            environment=self.config.name,
-            construct=definition.implementation(self.config.name),
-            parameters=_overlay(
-                _overlay(definition.defaults, defaults), settings.parameters
-            ),
-            dependencies=definition.dependencies(settings.dependencies),
         )

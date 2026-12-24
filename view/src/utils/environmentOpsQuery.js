@@ -8,6 +8,7 @@ const API_KIND = {
   ansible: "ansible",
   test: "test",
   manual: "manual",
+  tool: "tool",
 };
 
 /** Chip list (`k8s,test`) → the event families the operations feed filters on. */
@@ -24,7 +25,7 @@ export function operationsKindParam(kind) {
  * Stand card. A build names an image, not this environment, so it is not here.
  * Terraform changes a tenant, not this environment.
  */
-const ENV_FEED_KIND_IDS = ["k8s", "manual", "test"];
+const ENV_FEED_KIND_IDS = ["k8s", "manual", "test", "tool"];
 
 /** `all` and a leftover terraform chip both mean every stand kind except terraform. */
 export function environmentFeedKind(kind) {

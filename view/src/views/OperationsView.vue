@@ -208,6 +208,7 @@ const KIND_OPTIONS = [
   { id: "ansible", label: "Ansible" },
   { id: "manual", label: "Manual" },
   { id: "test", label: "Tests" },
+  { id: "tool", label: "Tools" },
 ];
 
 const store = useCatalogStore();
@@ -288,6 +289,7 @@ const KIND_TITLES = {
   ansible: "Ansible operations",
   manual: "Manual operations",
   test: "Test runs",
+  tool: "Tool operations",
 };
 
 const journalStackPath = computed(() => {

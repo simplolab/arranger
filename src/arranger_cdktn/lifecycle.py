@@ -6,6 +6,8 @@ import fcntl
 from pathlib import Path
 import shutil
 import subprocess
+import sys
+import threading
 from tempfile import TemporaryDirectory
 
 from cdktn import App, TerraformStack
@@ -15,6 +17,8 @@ from arranger_core.files import replace_file
 
 from .arranger_terraform_stacks.basic_stack import BasicStack
 from .tenant_config import stack_config
+
+_SYNTHESIS_LOCK = threading.RLock()
 
 ENGINES = ("terraform", "tofu")
 ACTIONS = {
@@ -124,9 +128,35 @@ def synthesize(stack: Stack, output: Path) -> Path:
         return _synthesize(stack, directory)
 
 
+def _apply(engine: str, flags: list[str], directory: Path) -> dict:
+    from arranger_globals.terraform_apply_summary import (
+        TerraformJsonUiStream,
+        parse_apply_change_summary,
+    )
+
+    command = [engine, "apply", *flags, "-json"]
+    output = TerraformJsonUiStream(sys.stdout)
+    summary = None
+    with subprocess.Popen(
+        command, cwd=directory, stdout=subprocess.PIPE, text=True
+    ) as process:
+        assert process.stdout is not None
+        try:
+            for line in process.stdout:
+                if parsed := parse_apply_change_summary(line):
+                    summary = parsed
+                output.write(line)
+                output.flush()
+        finally:
+            output.close()
+        if code := process.wait():
+            raise subprocess.CalledProcessError(code, command)
+    return {"exit_code": 0, **(summary.as_payload() if summary is not None else {})}
+
+
 def execute(
     stack: Stack, action: str, engine: str, output: Path, *, approve: bool = False
-) -> None:
+) -> dict | None:
     if action not in ACTIONS:
         raise ValueError(f"Unknown Terraform action {action!r}.")
     if engine not in ENGINES:
@@ -144,4 +174,93 @@ def execute(
         flags = ["-input=false"] if action in ("diff", "deploy", "destroy") else []
         if action in ("deploy", "destroy"):
             flags.append("-auto-approve")
+        if action == "deploy":
+            return _apply(engine, flags, directory)
         subprocess.run([engine, ACTIONS[action], *flags], cwd=directory, check=True)
+        return None
+
+
+class StackSynthError(RuntimeError):
+    """The configured stack could not be synthesized."""
+
+
+def scan_drift(stack: Stack, engine: str, output: Path, *, timeout: int = 1800) -> dict:
+    """Compare refreshed and unrefreshed plans without writing Terraform state."""
+    import json
+
+    from arranger_globals.terraform_drift import (
+        changed_resources,
+        deployed_git_ref,
+        reverted_drift,
+    )
+
+    if engine not in ENGINES:
+        raise ValueError("Choose terraform or tofu as the Terraform engine.")
+    if timeout < 1:
+        raise ValueError("Timeout must be positive.")
+    if shutil.which(engine) is None:
+        raise ValueError(f"{engine} is not on PATH.")
+    directory = stack_directory(stack, output)
+    with stack_lock(directory), TemporaryDirectory(prefix="arranger-drift-") as stage:
+        try:
+            with _SYNTHESIS_LOCK:
+                _synthesize(stack, directory)
+        except Exception as error:
+            raise StackSynthError("Stack synthesis failed.") from error
+        subprocess.run(
+            [engine, "init", "-input=false", "-no-color"],
+            cwd=directory,
+            check=True,
+            timeout=timeout,
+            stdout=subprocess.DEVNULL,
+        )
+
+        def plan(refresh: bool):
+            planfile = str(
+                Path(stage) / ("refreshed.plan" if refresh else "pending.plan")
+            )
+            args = [
+                engine,
+                "plan",
+                "-input=false",
+                "-no-color",
+                "-lock=false",
+                "-detailed-exitcode",
+                f"-refresh={'true' if refresh else 'false'}",
+                f"-out={planfile}",
+            ]
+            result = subprocess.run(
+                args, cwd=directory, capture_output=True, timeout=timeout
+            )
+            if result.returncode == 0:
+                return None
+            if result.returncode != 2:
+                raise subprocess.CalledProcessError(result.returncode, args)
+            shown = subprocess.run(
+                [engine, "show", "-json", planfile],
+                cwd=directory,
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+            )
+            return json.loads(shown.stdout)
+
+        refreshed = plan(True)
+        drifted = reverted_drift(refreshed) if refreshed else ()
+        pending_plan = plan(False) if refreshed else None
+        pending = changed_resources(pending_plan) if pending_plan else ()
+        return {
+            "scan": "drift",
+            "scan_scope": "targeted",
+            "scan_status": "drift" if drifted or pending else "clean",
+            "infra_drift": bool(drifted),
+            "pending_changes": bool(pending),
+            "infra_drift_resources": len(drifted),
+            "pending_change_resources": len(pending),
+            "drifted_resources": list(drifted),
+            "changed_resources": list(pending),
+            "deployed_git_ref": (
+                deployed_git_ref(pending_plan) if pending_plan else None
+            ),
+        }

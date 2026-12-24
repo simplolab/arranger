@@ -1,7 +1,7 @@
 import { DEFAULT_OPS_DAYS } from "./opsDays.js";
 
 /** Type ids the operations chips can keep on together. `all` is none of these. */
-export const OPS_KIND_IDS = ["build", "k8s", "terraform", "ansible", "manual", "test"];
+export const OPS_KIND_IDS = ["build", "k8s", "terraform", "ansible", "manual", "test", "tool"];
 
 /** The journal as it opens: today, every type and outcome, no name and no command. */
 export const DEFAULT_OPS_FILTERS = {
@@ -109,7 +109,7 @@ export function isExactOpsKind(filter, id) {
 }
 
 /** Types that have a read-only run: a k8s diff or generate, a Terraform diff, an Ansible check. */
-const READ_ONLY_KINDS = ["k8s", "terraform", "ansible"];
+const READ_ONLY_KINDS = ["k8s", "terraform", "ansible", "tool"];
 
 /**
  * False only when every selected type is one that never runs read-only (build,

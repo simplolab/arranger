@@ -8,6 +8,16 @@ VALID_STACKS = {
         "description": "Create a local Kubernetes cluster and export connection settings.",
         "depends_on": [],
     },
+    "k8s-operator-stack": {
+        "class_name": "K8sOperatorStack",
+        "description": "Deploy the Kubernetes operators selected by the tenant.",
+        "depends_on": [],
+    },
+    "helm-release": {
+        "class_name": "HelmReleaseStack",
+        "description": "Install and manage a platform Helm release on the tenant cluster.",
+        "depends_on": [],
+    },
     "kubernetes-app": {
         "class_name": "KubernetesAppStack",
         "description": "Manage namespaces and the services selected by each environment.",

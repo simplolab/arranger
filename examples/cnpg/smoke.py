@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -91,4 +92,12 @@ def run(kube):
 if __name__ == "__main__":
     output = Path(sys.argv[1] if len(sys.argv) > 1 else "out/cnpg").resolve()
     kubeconfig = output / "terraform/demo/kind-cluster/kubeconfig"
-    run(["kubectl", "--kubeconfig", str(kubeconfig), "--context", "kind-arranger-cnpg"])
+    run(
+        [
+            "kubectl",
+            "--kubeconfig",
+            str(kubeconfig),
+            "--context",
+            "kind-" + os.getenv("ARRANGER_CNPG_CLUSTER", "arranger-cnpg"),
+        ]
+    )

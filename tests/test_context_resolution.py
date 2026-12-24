@@ -11,6 +11,7 @@ from arranger_cdk8s.manifests import generate
 from arranger_cdk8s.services import WebService
 from arranger_cdktn.lifecycle import synthesize
 from arranger_cdktn.stacks import DataStack
+from arranger_conf import BasicK8sConf, BasicTfConf
 from arranger_core.configuration import (
     ByEnvironment,
     ByTenant,
@@ -267,3 +268,100 @@ def test_rejects_bad_registry_references_and_disabled_overrides(
     with pytest.raises(ValueError, match=bad_name):
         record = replace(getattr(declared, field)[0], **updates)
         replace(declared, **{field: (record,)}).resolve()
+
+
+def test_environment_resolves_its_tenant_and_service():
+    class TfConf:
+        class Example(BasicTfConf):
+            CLUSTER = "shared"
+            ALL_STACKS = []
+
+        class Other(Example):
+            pass
+
+    class K8sConf:
+        class Preview(BasicK8sConf):
+            TENANT = "example"
+            ALL_SERVICES = ["web"]
+            UI_SERVICES = ("web",)
+            SERVICE_OVERRIDES = {"web": ServiceConfig(parameters={"replicas": 2})}
+
+        class Review(Preview):
+            TENANT = "other"
+            SERVICE_OVERRIDES = {"web": ServiceConfig(parameters={"replicas": 3})}
+
+    config = ProjectConfig.from_conf(
+        TfConf,
+        K8sConf,
+        clusters=(ClusterConfig("shared", service_defaults={"web": {"image": IMAGE}}),),
+    )
+    preview = ByEnvironment(config, "preview")
+    review = ByEnvironment(config, "review")
+    assert preview.tenant.config.name == "example"
+    assert review.tenant.config.name == "other"
+    assert preview.physical_cluster_name == review.physical_cluster_name == "shared"
+    assert preview.service("web").parameters == {
+        "image": IMAGE,
+        "port": 80,
+        "replicas": 2,
+    }
+    assert review.service("web").parameters["replicas"] == 3
+    with pytest.raises(ValueError, match="outside the allowlist"):
+        preview.service("worker")
+    project = config.resolve()
+    assert project.environment("preview").tenant == "example"
+    assert project.environment("review").tenant == "other"
+    assert project.services_for("preview", ("all-ui",)) == preview.services()
+
+
+def test_tenant_registry_and_nested_environment_service_classes():
+    from arranger_conf import BasicServiceConf
+
+    class TfConf:
+        class One(BasicTfConf):
+            CLUSTER = "shared"
+            ALL_STACKS = []
+
+        class Two(BasicTfConf):
+            CLUSTER = "shared"
+            ALL_STACKS = []
+
+    class ArrangerConf:
+        TENANTS = {
+            "one": {"cluster_name": "shared", "environments": ["preview"]},
+            "two": {"cluster_name": "shared", "environments": ["review"]},
+        }
+
+    class Shared(BasicK8sConf):
+        class WebService(BasicServiceConf):
+            IMAGE = "nginx:1.28-alpine"
+            REPLICAS = 1
+
+    class K8sConf:
+        class Preview(Shared):
+            ALL_SERVICES = ["web"]
+
+        class Review(Shared):
+            ALL_SERVICES = ["web"]
+
+            class WebService(Shared.WebService):
+                REPLICAS = 2
+
+    config = ProjectConfig.from_conf(TfConf, K8sConf, arranger_conf=ArrangerConf)
+    assert ByEnvironment(config, "preview").tenant.config.name == "one"
+    assert ByEnvironment(config, "review").tenant.config.name == "two"
+    assert ByEnvironment(config, "preview").service("web").parameters["replicas"] == 1
+    assert ByEnvironment(config, "review").service("web").parameters == {
+        "image": "nginx:1.28-alpine",
+        "port": 80,
+        "replicas": 2,
+    }
+
+    class Duplicate:
+        TENANTS = {
+            "one": {"environments": ["preview"]},
+            "two": {"environments": ["preview"]},
+        }
+
+    with pytest.raises(ValueError, match="more than one tenant"):
+        ProjectConfig.from_conf(TfConf, K8sConf, arranger_conf=Duplicate)

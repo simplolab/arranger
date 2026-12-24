@@ -11,7 +11,7 @@ SCHEMA = "arranger_metadata"
 # Journal reads name the types literally rather than `split_part(event_type, ...)`
 # so Postgres can reach them through `(event_type, occurred_at DESC)`; a kind
 # arranger adds there has to be added here too, or its events stop showing up.
-EVENT_KINDS = ("build", "deployment", "terraform", "test", "manual", "ansible")
+EVENT_KINDS = ("build", "deployment", "terraform", "test", "manual", "ansible", "tool")
 
 # The kinds Statistics and the red-service lamps read. An Ansible run names no
 # stand or tenant, so it would count in the `other` layer; only the feed shows it.
@@ -284,7 +284,8 @@ SERVICE_DEPENDENCIES = f"""
 SELECT service_a, service_b, relation_type, source, cluster, environment,
        static_target, probe_module
 FROM {SCHEMA}.dependencies
-WHERE (service_a = %(name)s OR service_b = %(name)s) AND is_active
+WHERE is_active
+  AND (service_a = %(name)s OR (relation_type <> 'requires_infra' AND service_b = %(name)s))
 ORDER BY service_a, service_b
 """
 
@@ -298,7 +299,7 @@ WHERE is_active
   AND (
     %(service)s::text IS NULL
     OR service_a = %(service)s
-    OR service_b = %(service)s
+    OR (relation_type <> 'requires_infra' AND service_b = %(service)s)
   )
 ORDER BY service_a, service_b, relation_type, source
 """
@@ -1108,14 +1109,11 @@ _OPERATION_EVENT_FILTERS = f"""
           AND o.event_type = ANY (%(event_types)s::text[])
           AND (
             %(scope)s::text IS NULL
-            OR (
-              %(scope)s = 'mutating'
-              AND coalesce(o.payload->>'action', '') NOT IN ('diff', 'generate', 'check', 'synth', 'validate', 'init')
-            )
-            OR (
-              %(scope)s = 'diff'
-              AND coalesce(o.payload->>'action', '') IN ('diff', 'generate', 'check', 'synth', 'validate', 'init')
-            )
+            OR (%(scope)s = 'diff') = CASE
+              WHEN o.event_type IN ('tool.started', 'tool.finished')
+                THEN coalesce(o.payload->>'read_only', 'false') = 'true'
+              ELSE coalesce(o.payload->>'action', '') IN ('diff', 'generate', 'check', 'synth', 'validate', 'init')
+            END
           )
           AND (
             %(changed)s::text IS NULL
@@ -1531,6 +1529,7 @@ linked AS (
 SELECT invocation_id, task_name, status, started_at, finished_at, duration_ms,
        error, os_user, aws_profile, aws_caller_arn,
        execution->>'cli_command' AS cli_command,
+       execution->>'tool' AS tool,
        execution->>'trace_id' AS trace_id,
        execution->'parent' AS parent,
        execution->'origin' AS origin,
@@ -1559,6 +1558,7 @@ TRACE_INVOCATIONS = f"""
 SELECT invocation_id, task_name, status, started_at, finished_at, duration_ms,
        error, os_user, aws_profile, aws_caller_arn,
        execution->>'cli_command' AS cli_command,
+       execution->>'tool' AS tool,
        execution->>'trace_id' AS trace_id,
        execution->'parent' AS parent,
        execution->'origin' AS origin,
@@ -1583,6 +1583,7 @@ TASK_INVOCATION = f"""
 SELECT invocation_id, task_name, status, started_at, finished_at, duration_ms,
        error, os_user, aws_profile, aws_caller_arn,
        execution->>'cli_command' AS cli_command,
+       execution->>'tool' AS tool,
        execution->>'trace_id' AS trace_id,
        execution->'parent' AS parent,
        execution->'origin' AS origin,

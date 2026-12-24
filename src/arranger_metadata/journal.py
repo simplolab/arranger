@@ -1,97 +1,102 @@
-"""Publish real CLI operations when the project enables the View writer."""
+"""Publish operation events linked to the active Invoke invocation."""
 
 from contextlib import contextmanager
 from datetime import datetime, timezone
-import getpass
-import json
+from hashlib import sha256
 import os
+from pathlib import Path
+from subprocess import CalledProcessError
 from uuid import uuid4
 import warnings
+from urllib.parse import urlsplit
+
+from arranger_automation.sdlc.invocation import current_invocation_id, execution_context
+from arranger_automation.sdlc.operation_event_journal import OperationEventJournal
+from arranger_automation.sdlc.postgres_operation_event_store import (
+    PostgresOperationEventStore,
+)
+from arranger_automation.sdlc.task_audit import record_task_invocation
 
 from .store import connect, query
 
 
 @contextmanager
-def operation(kind: str, task: str, **payload):
+def operation(
+    kind: str,
+    task: str,
+    *,
+    correlation_id: str | None = None,
+    delivery_observer=None,
+    **payload,
+):
     if not os.environ.get("ARRANGER_METADATA_WRITER_URL"):
-        yield
+        yield payload
         return
 
     started = datetime.now(timezone.utc)
-    operation_id, invocation_id = uuid4().hex, uuid4().hex
-    actor = getpass.getuser()
-    execution = json.dumps(
-        {
-            "mode": "local",
-            "initiator": actor,
-            "invocation_id": invocation_id,
-            "trace_id": invocation_id,
-            "cli_command": "arranger " + task,
-            "origin": {
-                "channel": "local",
-                "name": actor,
-                "user_id": actor,
-                "detail": {},
-            },
-        }
+    active_invocation = current_invocation_id()
+    invocation_id = active_invocation or uuid4().hex
+    operation_id = uuid4().hex
+    execution = execution_context(task, invocation_id)
+    # Keep retries for different metadata databases separate, without putting
+    # credentials into the directory name.
+    database = urlsplit(os.environ["ARRANGER_METADATA_WRITER_URL"])
+    identity = f"{database.hostname}:{database.port}/{database.path}"
+    spool_root = Path(
+        os.environ.get(
+            "ARRANGER_METADATA_SPOOL_DIR",
+            str(Path.home() / ".arranger" / "metadata-spool"),
+        )
+    ).expanduser()
+    spool_dir = spool_root / sha256(identity.encode()).hexdigest()[:20]
+    event_journal = OperationEventJournal(
+        spool_dir=spool_dir,
+        event_store=PostgresOperationEventStore(
+            connection_factory=connect, query_loader=query
+        ),
     )
+    replay = event_journal.replay_spool()
+    if replay.failed:
+        warnings.warn(f"Could not replay {replay.failed} journal events.", stacklevel=2)
 
-    def record(phase, status, timestamp, error=None):
-        with connect() as connection, connection.cursor() as cursor:
-            cursor.execute(
-                query("insert_event"),
-                (
-                    uuid4().hex,
-                    operation_id,
-                    invocation_id,
-                    f"{kind}.{phase}",
-                    status,
-                    timestamp,
-                    1,
-                    execution,
-                    json.dumps(payload),
-                ),
+    def record(phase, status, timestamp):
+        delivery = event_journal.emit(
+            event_type=f"{kind}.{phase}",
+            operation_id=operation_id,
+            status=status,
+            execution=execution,
+            payload=payload,
+            correlation_id=correlation_id or execution["trace_id"],
+            occurred_at=timestamp,
+        )
+        if delivery_observer is not None:
+            delivery_observer(delivery)
+        if not delivery.delivered:
+            warnings.warn(
+                f"Journal operation {operation_id} was queued for retry.",
+                stacklevel=2,
             )
-            if phase == "finished":
-                duration = int((timestamp - started).total_seconds() * 1000)
-                cursor.execute(
-                    query("insert_task_invocation"),
-                    (
-                        invocation_id,
-                        task,
-                        status,
-                        started,
-                        timestamp,
-                        duration,
-                        error,
-                        actor,
-                        None,
-                        None,
-                        None,
-                        None,
-                        None,
-                        execution,
-                    ),
-                )
 
     record("started", "running", started)
     failure = None
     try:
-        yield
-    except BaseException as error:
-        # CLI errors may contain provider credentials or full command arguments.
-        failure = type(error).__name__
+        yield payload
+    except BaseException as exc:
+        failure = type(exc).__name__
+        payload["error_type"] = failure
+        if isinstance(exc, CalledProcessError):
+            payload["exit_code"] = exc.returncode
         raise
     finally:
-        try:
-            record(
-                "finished",
-                "failed" if failure else "succeeded",
-                datetime.now(timezone.utc),
-                failure,
-            )
-        except Exception as error:
-            # Never invite a second apply when only the journal write failed.
-            warnings.warn(
-                f"Could not finish journal operation {operation_id} ({type(error).__name__})."
+        finished = datetime.now(timezone.utc)
+        status = "failed" if failure else "succeeded"
+        record("finished", status, finished)
+        if active_invocation is None:
+            record_task_invocation(
+                task_name=task,
+                status=status,
+                started_at=started,
+                finished_at=finished,
+                error=failure,
+                invocation_id=invocation_id,
             )

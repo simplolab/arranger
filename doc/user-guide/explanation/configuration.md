@@ -94,6 +94,57 @@ in the same scope. Use a stack output reference when a prerequisite also
 supplies a value. Keep project names, image tags, backend settings and
 environment overrides in configuration.
 
+## Tenant and environment registries
+
+A project's `ArrangerConf.TENANTS` maps each tenant to its physical
+`cluster_name` and `environments`. `TfConf` declares each tenant's
+Terraform stacks and settings. `K8sConf` declares the enabled services
+for each environment. Pass the configuration classes to `ProjectConfig.from_conf`.
+
+A project can extend the built-in service and stack catalogs with a
+`Registries` instance. Supply the same instance both to `from_conf(...,
+registries=...)`, which reads the nested service settings, and to
+`.resolve(registries)`, which resolves the actual constructs. The
+[CNPG project](../../../examples/cnpg_project.py) uses this to keep its
+Release Board implementation in the example rather than the core package.
+
+A cluster base can contain nested classes derived from `BasicServiceConf`.
+The nested class name matches the service implementation registered by
+Arranger. Its uppercase attributes provide service settings. An environment
+can override a setting by inheriting that service class. See the
+[CNPG example](../../../examples/cnpg_project.py). Project data stays in
+the project configuration.
+
+## Resolve environments and services
+
+Declare tenants in `TfConf` and environments in `K8sConf`. A tenant owns
+its Terraform stacks and can reference a physical cluster. An environment
+declares its owning tenant, namespace and `ALL_SERVICES`. It can inherit
+defaults and override service parameters.
+
+```python
+from arranger_globals import ByEnvironment
+
+preview = ByEnvironment(PROJECT, "preview")
+web = preview.service("web")
+tenant = preview.tenant.config.name
+```
+
+A Kubernetes task takes an environment and service selection. The resolver
+finds the tenant from the environment, and View records that relationship.
+Terraform tasks select a stack by tenant and stack ID. Stack dependencies
+and state belong to that tenant.
+
+Use Terraform stacks for shared resources such as clusters, platform
+operators and their providers. Use generated Kubernetes manifests for the
+services enabled in an environment. The [CNPG example](../tutorials/cnpg-release-board.md)
+shows this split.
+
+Provider-neutral context helpers live in `arranger_globals`. The project
+supplies inventories, credentials and provider-specific configuration.
+Existing `TenantConfig` and `EnvironmentConfig` declarations continue to
+work with the same resolvers.
+
 ## Generate one service or a group
 
 The CLI and the Terraform application stack use the same

@@ -40,9 +40,9 @@ test("all types asks the feed for the stand window without terraform", () => {
   assert.equal(params.get("days"), "all");
   assert.equal(params.get("limit"), "15");
   assert.equal(params.get("offset"), "0");
-  assert.equal(params.get("kind"), "deployment,manual,test");
-  assert.equal(environmentFeedKind("terraform"), "k8s,manual,test");
-  assert.equal(environmentFeedKind("build"), "k8s,manual,test");
+  assert.equal(params.get("kind"), "deployment,manual,test,tool");
+  assert.equal(environmentFeedKind("terraform"), "k8s,manual,test,tool");
+  assert.equal(environmentFeedKind("build"), "k8s,manual,test,tool");
   assert.equal(environmentFeedKind("k8s,terraform"), "k8s");
 });
 
@@ -113,4 +113,10 @@ test("F2 markup: tag count is clickable above the row link, and a stand filter h
   const journal = read("views/OperationsView.vue");
   assert.doesNotMatch(journal, /terraformTenantNote/);
   assert.match(journal, /option\.id !== "terraform" \|\| !store\.opsEnvFilter/);
+});
+
+test("the Tools chip filters the journal and the environment feed", () => {
+  assert.equal(operationsKindParam("tool"), "tool");
+  assert.equal(operationsKindParam("k8s,tool"), "deployment,tool");
+  assert.equal(environmentFeedKind("tool"), "tool");
 });

@@ -49,6 +49,8 @@ class Environment:
     namespace: str
     labels: dict[str, str] = field(default_factory=dict)
     service_groups: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    auto_deploy_from_main_branch: bool = False
+    auto_deploy_excluded_services: tuple[str, ...] = ()
 
     def __post_init__(self):
         for name in (self.name, self.tenant, self.namespace):
@@ -70,6 +72,31 @@ class Workload:
 
 
 @dataclass(frozen=True)
+class Readiness:
+    """Wait for a condition or rollout. Services default to their own name and namespace."""
+
+    resource: str
+    condition: str
+    name: str | None = None
+    namespace: str | None = None
+    timeout: int = 240
+
+    def __post_init__(self):
+        if not re.fullmatch(r"[a-z][a-z0-9.-]*", self.resource) or not re.fullmatch(
+            r"[A-Za-z][A-Za-z0-9.-]*", self.condition
+        ):
+            raise ValueError("Invalid readiness resource or condition.")
+        if self.name is not None and not re.fullmatch(
+            r"[a-z0-9][a-z0-9.-]*", self.name
+        ):
+            raise ValueError("Invalid readiness resource name.")
+        if self.namespace is not None:
+            check_name(self.namespace)
+        if not isinstance(self.timeout, int) or self.timeout <= 0:
+            raise ValueError("Readiness timeout must be positive.")
+
+
+@dataclass(frozen=True)
 class Stack:
     name: str
     tenant: str
@@ -83,10 +110,17 @@ class Stack:
     workloads: tuple[Workload, ...] = ()
     tf_conf: type | None = None
     description: str | None = None
+    provides: dict[str, tuple[Readiness, ...]] = field(default_factory=dict)
 
     def __post_init__(self):
         for name in (self.name, self.tenant):
             check_name(name)
+        for capability, checks in self.provides.items():
+            check_name(capability)
+            if any(
+                not isinstance(check, Readiness) or not check.name for check in checks
+            ):
+                raise ValueError("Stack readiness requires a named resource.")
         if self.sources:
             for source in self.sources:
                 check_name(source)
@@ -101,9 +135,16 @@ class Service:
     construct: type
     parameters: dict[str, Any] = field(default_factory=dict)
     dependencies: tuple[str, ...] = ()
+    dependency_checks: tuple[str, ...] = ()
+    readiness: tuple[Readiness, ...] = ()
 
     def __post_init__(self):
-        for name in (self.name, self.environment):
+        if any(
+            not isinstance(check, Readiness) or check.namespace
+            for check in self.readiness
+        ):
+            raise ValueError("Service readiness must use the environment namespace.")
+        for name in (self.name, self.environment, *self.dependency_checks):
             check_name(name)
 
 
@@ -177,8 +218,19 @@ class Project:
         check_dependencies(group_by_scope(self.stacks, "tenant", tenants), "stack")
         by_environment = group_by_scope(self.services, "environment", environments)
         check_dependencies(by_environment, "service")
+        for service in self.services:
+            self.service_infra(service)
         for env in self.environments:
             names = set(by_environment.get(env.name, ()))
+            if not isinstance(env.auto_deploy_from_main_branch, bool):
+                raise ValueError(
+                    f"{env.name}.AUTO_DEPLOY_FROM_MAIN_BRANCH must be boolean."
+                )
+            unknown = set(env.auto_deploy_excluded_services) - names
+            if unknown:
+                raise ValueError(
+                    f"{env.name}.AUTO_DEPLOY_EXCLUDED_SERVICES contains unknown services: {sorted(unknown)}."
+                )
             if "all-services" in names:
                 raise ValueError("The service name 'all-services' is reserved.")
             for group, members in env.service_groups.items():
@@ -203,6 +255,27 @@ class Project:
             (item for item in self.stacks if item.tenant == tenant), name, "stack"
         )
 
+    def infra_stack(self, tenant: str, check: str) -> Stack:
+        matches = [
+            s
+            for s in self.stacks
+            if s.tenant == tenant and (s.name == check or check in s.provides)
+        ]
+        if len(matches) != 1:
+            raise ValueError(
+                f"Expected one stack providing {check!r} in tenant {tenant!r}, found {len(matches)}."
+            )
+        return matches[0]
+
+    def service_infra(self, service: Service) -> dict[str, str]:
+        """Resolve the chart's requirements in its environment's tenant."""
+        if not service.dependency_checks:
+            return {}
+        tenant = self.environment(service.environment).tenant
+        return {
+            key: self.infra_stack(tenant, key).name for key in service.dependency_checks
+        }
+
     def stack_order(self, tenant: str, name: str) -> tuple[Stack, ...]:
         """Limit execution to the target and its transitive prerequisites."""
         target = self.stack(tenant, name)
@@ -226,18 +299,14 @@ class Project:
         services = tuple(
             item for item in self.services if item.environment == environment
         )
-        groups = env.service_groups
-        if any(name in groups or name == "all-services" for name in selection):
-            if len(selection) != 1:
-                raise ValueError("Select a service group on its own.")
-            selection = groups.get(selection[0], ())
-        if selection:
-            return tuple(
-                find(services, name, "service") for name in dict.fromkeys(selection)
-            )
-        if not services:
+        from arranger_globals.service_selection import resolve_environment_services
+
+        names = resolve_environment_services(
+            tuple(item.name for item in services), env.service_groups, selection
+        )
+        if not names:
             raise ValueError(f"No services registered in {environment!r}.")
-        return services
+        return tuple(find(services, name, "service") for name in names)
 
     def inventory(self) -> dict:
         tenant_rows = []
@@ -286,6 +355,11 @@ class Project:
                     "environment": s.environment,
                     "construct": s.construct.__name__,
                     "dependencies": list(s.dependencies),
+                    **(
+                        {"requires_infra": self.service_infra(s)}
+                        if s.dependency_checks
+                        else {}
+                    ),
                 }
                 for s in self.services
             ],

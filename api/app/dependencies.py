@@ -15,7 +15,7 @@ from .repository import MetadataRepository
 VALID_STATUSES = ("running", "succeeded", "failed")
 VALID_INVOCATION_STATUSES = ("succeeded", "failed")
 # The event families, spelled as the event type spells them.
-VALID_KINDS = ("build", "deployment", "terraform", "test", "manual", "ansible")
+VALID_KINDS = ("build", "deployment", "terraform", "test", "manual", "ansible", "tool")
 VALID_SCOPES = ("mutating", "diff")
 DEFAULT_OPERATIONS_DAYS = 30
 

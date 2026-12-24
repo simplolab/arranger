@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=84,<85"]
+requires = ["setuptools==84.2.1"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -11,15 +11,17 @@ requires-python = ">=3.12"
 license = "MIT"
 license-files = ["LICENSE"]
 dependencies = [
-  "cdktn==0.25.2",
-  "cdk8s==2.70.136",
+  "cdktn==0.25.3",
+  "cdk8s==2.70.139",
   "constructs==10.8.1",
   "invoke==3.0.3",
+  "PyYAML==6.0.5",
 ]
 
 [project.optional-dependencies]
-metadata = ["psycopg[binary]==3.3.4"]
-test = ["pytest==9.2.0", "PyYAML==6.0.5", "black==26.12.0", "build==1.6.1"]
+metadata = ["psycopg[binary]==3.3.10"]
+s3 = ["boto3==1.45.5"]
+test = ["pytest==9.2.0", "black==26.12.0", "build==1.6.1", "boto3==1.45.5"]
 
 [project.scripts]
 arranger = "arranger_tasks:main"

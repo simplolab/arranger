@@ -205,6 +205,7 @@ export function isReadOnlyOp(op) {
 
 /** Same cut the feed's scope uses: diffs, synth, generate and an Ansible check, not apply/deploy/build/test. */
 export function isJournalReadOnly(op) {
+  if (operationKind(op || {}) === "tool") return op.payload?.read_only === true;
   const action = op?.action || op?.payload?.action;
   return isReadOnlyAction(action);
 }
@@ -467,6 +468,7 @@ export const SERIES_STYLE = {
 /** Colour by what was done; how it ended is the lamp next to it. */
 export function actionClass(op) {
   if (isValidationFailure(op)) return "action-validation";
+  if (operationKind(op) === "tool") return "action-tool";
   return SERIES_STYLE[operationSeries(op)]?.pill || "action-other";
 }
 
@@ -490,6 +492,7 @@ export function jiraBrowseUrl(issue) {
  * `/stats` and "tf deploy" in the feed are visibly the same thing.
  */
 export function operationTitle(op) {
+  if (operationKind(op) === "tool") return [op.payload?.tool, op.payload?.action].filter(Boolean).join(" ") || "tool";
   if (isValidationFailure(op)) return "validation error";
   const series = operationSeries(op);
   return SERIES_STYLE[series]?.label || series;

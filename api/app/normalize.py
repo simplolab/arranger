@@ -232,6 +232,7 @@ def invocation_row(row: dict[str, Any]) -> dict[str, Any]:
         "aws_profile": row["aws_profile"],
         "aws_caller": short_initiator(row.get("aws_caller_arn")),
         "cli_command": command,
+        "tool": row.get("tool"),
         "ansible": row["ansible"],
         "operation_ids": list(row.get("operation_ids") or []),
         "trace_id": row["trace_id"],

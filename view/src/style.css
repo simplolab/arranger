@@ -176,6 +176,11 @@ input[type="search"],
   color: #b45309;
 }
 
+.action-tool {
+  background: #ccfbf1;
+  color: #115e59;
+}
+
 .action-other {
   background: #f8fafc;
   color: #334155;
@@ -383,6 +388,7 @@ html.dark dialog::backdrop {
 .dark .action-build { background: #064e3b; color: #a7f3d0; }
 .dark .action-test { background: #7c2d12; color: #fed7aa; }
 .dark .action-validation { background: #78350f; color: #fde68a; }
+.dark .action-tool { background: #134e4a; color: #99f6e4; }
 .dark .action-other { background: #1e293b; color: #cbd5e1; }
 
 .dark .log-pill-codebuild { background: #7c2d12; color: #fed7aa; }

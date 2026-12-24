@@ -1,0 +1,17 @@
+version: 2
+updates:
+  - package-ecosystem: pip
+    directories:
+      - /
+      - /api
+      - /examples/cnpg
+    schedule:
+      interval: weekly
+    groups:
+      python:
+        group-by: dependency-name
+
+  - package-ecosystem: npm
+    directory: /view
+    schedule:
+      interval: weekly

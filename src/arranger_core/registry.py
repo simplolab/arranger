@@ -32,7 +32,12 @@ class ConstructDefinition:
         if not isinstance(base, type):
             raise ValueError(f"Missing construct class {self.construct!r}.")
         prefix = "".join(part.capitalize() for part in scope.split("-"))
-        selected = getattr(module, prefix + name, base)
+        if module_name.startswith("arranger_cdk8s.arranger_services."):
+            from arranger_cdk8s.arranger_services import resolve_manifest_class
+
+            selected = resolve_manifest_class(class_name=name, environment=prefix)
+        else:
+            selected = getattr(module, prefix + name, base)
         if not isinstance(selected, type) or not issubclass(selected, base):
             raise ValueError(f"{prefix}{name} must extend {name}.")
         return selected

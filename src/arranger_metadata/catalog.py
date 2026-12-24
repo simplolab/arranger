@@ -79,7 +79,15 @@ def catalog_rows(project: Project):
                 _common(instances, "__doc__"),
                 "[]",
                 json.dumps(tenant_names),
-                "[]",
+                json.dumps(
+                    sorted(
+                        {
+                            check
+                            for item in instances
+                            for check in item.dependency_checks
+                        }
+                    )
+                ),
                 _source_file(instances),
             )
         )
@@ -88,6 +96,19 @@ def catalog_rows(project: Project):
             rows["service_environment"].append(
                 (name, env.name, env.tenant, item.parameters.get("image"), None)
             )
+            for check, provider in project.service_infra(item).items():
+                rows["dependency"].append(
+                    (
+                        name,
+                        check,
+                        "requires_infra",
+                        "arranger_dependency_checks",
+                        tenants[env.tenant].cluster or "",
+                        env.name,
+                        provider,
+                        "",
+                    )
+                )
             for dependency in dict.fromkeys(item.dependencies):
                 rows["dependency"].append(
                     (

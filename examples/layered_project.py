@@ -1,9 +1,8 @@
 """Two independent Terraform states, one cluster, two application environments."""
 
-from arranger_conf import BasicTfConf
+from arranger_conf import BasicK8sConf, BasicTfConf
 from arranger_core.configuration import (
     ClusterConfig,
-    EnvironmentConfig,
     ProjectConfig,
     ServiceConfig,
     StackOutput,
@@ -31,22 +30,22 @@ class TfConf:
         STACK_ENVIRONMENTS = {"kubernetes-app": ["preview", "review"]}
 
 
-PROJECT = ProjectConfig.from_tf_conf(
+class K8sConf:
+    class Preview(BasicK8sConf):
+        TENANT = "example"
+        ALL_SERVICES = ["web"]
+
+    class Review(Preview):
+        SERVICE_OVERRIDES = {"web": ServiceConfig(parameters={"replicas": 2})}
+
+
+PROJECT = ProjectConfig.from_conf(
     TfConf,
+    K8sConf,
     clusters=(
         ClusterConfig(
             "arranger-local",
             service_defaults={"web": {"image": "nginx:1.28-alpine"}},
-        ),
-    ),
-    environments=(
-        EnvironmentConfig("preview", "example", "preview", services=("web",)),
-        EnvironmentConfig(
-            "review",
-            "example",
-            "review",
-            services=("web",),
-            service_overrides={"web": ServiceConfig(parameters={"replicas": 2})},
         ),
     ),
 )

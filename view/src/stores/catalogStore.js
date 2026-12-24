@@ -22,7 +22,7 @@ import {
 } from "@/utils/opsFilters";
 import { DEFAULT_OPS_DAYS, calendarWindowStart, opsDaysParam, viewerTimezone } from "@/utils/opsDays";
 import { usersDaysParam } from "@/utils/userDirectory";
-import { environmentOpsSearch } from "@/utils/environmentOpsQuery";
+import { environmentOpsSearch, operationsKindParam } from "@/utils/environmentOpsQuery";
 import { stackOperationsSearch, stackTenantOperationsSearch } from "@/utils/stackPage";
 import { ansibleHostOperationsSearch, ansibleInventoryOperationsSearch } from "@/utils/ansibleInventory";
 import { SLOW_REFRESH_MS, liveFeeds } from "@/utils/liveFeeds";
@@ -33,16 +33,6 @@ import { staleSnapshots } from "@/utils/standChange";
 import { linkedTaskError, terminalTask, validTaskOffset } from "@/utils/taskRunner";
 import { FINISH_CUTS, finishCutQuery } from "@/utils/mutatingCounts";
 import { opsApiFilters, pulseEnvironments } from "@/utils/opsPulseFilters";
-
-/** The page calls it k8s; the event log, and so the API, calls it deployment. */
-const API_KIND = {
-  k8s: "deployment",
-  build: "build",
-  terraform: "terraform",
-  ansible: "ansible",
-  test: "test",
-  manual: "manual",
-};
 
 /** Day buckets follow the viewer's clock, not the server's. */
 function timezone() {
@@ -1664,11 +1654,7 @@ export const useCatalogStore = defineStore("catalog", {
       if (this.opsEnvFilter) query.set("touching", this.opsEnvFilter);
       else if (this.opsTenantFilter) query.set("tenant", this.opsTenantFilter);
       if (this.opsStatusFilter !== "all") query.set("status", this.opsStatusFilter);
-      const apiKind = this.opsKindFilter
-        .split(",")
-        .map((id) => API_KIND[id])
-        .filter(Boolean)
-        .join(",");
+      const apiKind = operationsKindParam(this.opsKindFilter);
       if (apiKind) query.set("kind", apiKind);
       if (this.opsGroupsManualByIssue) query.set("group_by", "issue");
       if (this.opsStackFilter) query.set("stack", this.opsStackFilter);

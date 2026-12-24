@@ -350,6 +350,7 @@ const KIND_OPTIONS = [
   { id: "k8s", label: "k8s" },
   { id: "manual", label: "Manual" },
   { id: "test", label: "Tests" },
+  { id: "tool", label: "Tools" },
 ];
 
 const envName = computed(() => route.params.envName);

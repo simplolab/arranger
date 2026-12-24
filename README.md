@@ -1,9 +1,8 @@
 # Arranger
 
-Define Terraform stacks and Kubernetes services in Python. Arranger resolves
-dependencies and generates Terraform JSON, Kubernetes manifests and a
-machine-readable inventory. Explore the same project in Arranger View and
-trace each operation back to the CLI command that ran it.
+Run Terraform and Kubernetes tasks through Arranger. The same Invoke task
+registration is available to other tools. View reads their invocation audit
+and infrastructure operations. [Read about task execution and rendering](doc/user-guide/explanation/tasks.md).
 
 [Run the demo](#run-arranger-view-and-api) · [Try the CLI](#try-the-cli) · [Layered stacks](#deploy-a-stack-on-another-stack) · [User guide](doc/user-guide/README.md)
 
@@ -52,6 +51,26 @@ The last command writes the service chart to
 `out/kubernetes/preview/web.k8s.yaml` and the selected manifests to
 `out/kubernetes/preview.yaml`.
 
+## Wrap a CLI tool
+
+Register a project-owned Invoke task with automatic audit and Journal events.
+
+```python
+from arranger_tasks import TaskCollection
+
+tools = TaskCollection("tools")
+
+
+@tools.task(tool="git", action="version", read_only=True)
+def version(ctx):
+    ctx.run("git --version")
+```
+
+[Load your own collection](doc/user-guide/explanation/tasks.md#add-a-tool)
+or try the [jq inventory check](examples/task_extension.py). After building
+View, install jq and run `bash scripts/view.sh --tools` to compare a successful
+check with a deliberately failed one under **Journal → Tools**.
+
 ## Deploy a stack on another stack
 
 Ask Arranger which stacks must run first. It follows the output references
@@ -71,6 +90,17 @@ Deploy a local cluster, a PostgreSQL database per environment and a small web
 app that records releases. Add a release in preview and roll out the web
 deployment to see the record persist. [Follow the CNPG tutorial](doc/user-guide/tutorials/cnpg-release-board.md).
 
+Select the application to see its complete [deployment order](doc/user-guide/explanation/tasks.md#deploy-across-terraform-and-kubernetes).
+Both environments share the cluster and operator. Each waits for its own database.
+
+```sh
+arranger layers.order --config examples/cnpg_project.py \
+  --environments preview,review --services release-board
+```
+
+Use [Kubernetes drift and selective deployment](doc/user-guide/explanation/tasks.md#kubernetes-drift-and-selective-deployment)
+to check both namespaces, preview pending services and apply only the changed charts.
+
 ## Run Arranger View and API
 
 Use Docker, Python 3.12 and Node.js 24. From a fresh checkout run
@@ -84,9 +114,9 @@ npm --prefix view run build
 bash scripts/view.sh
 ```
 
-Open [the journal](http://127.0.0.1:5173/operations) to see four successful
-runs. Arranger synthesized two Terraform stacks and generated Kubernetes
-manifests for `web` in `preview` and `review`. The demo uses a temporary
+Open [the journal](http://127.0.0.1:5173/operations) to see two Terraform
+syntheses, Kubernetes manifests generated for `web` in `preview` and `review`,
+and a Git version check. The demo uses a temporary
 PostgreSQL database and makes no infrastructure changes.
 
 <p align="center">
@@ -117,7 +147,7 @@ runs. The catalog describes configured resources. Live deployment status
 requires a separate snapshot source. The [API reference](http://127.0.0.1:8000/api/docs)
 lets you query the same data.
 
-Press Ctrl+C to stop the demo and discard its database. Use
+Press Ctrl+C to stop the demo and discard its database. With jq installed, run
 `bash scripts/view.sh --check` for the automated end-to-end check.
 Override the local ports with `ARRANGER_API_PORT` and `ARRANGER_VIEW_PORT`.
 

@@ -1,30 +1,42 @@
 from hashlib import sha256
+from importlib.resources import files
 
 from cdk8s import Chart, JsonPatch
 
-from arranger_core.context import Service
-from ._basic_service import BasicService
+from arranger_core.context import Readiness, Service
+from arranger_cdk8s.arranger_services._basic_service import BasicService
 
 
 class ReleaseBoard(BasicService):
     """Serve the release board using the CNPG read-write endpoint."""
+
+    DEPENDS_ON = ("postgres",)
+    readiness = (Readiness("deployment", "rollout"),)
 
     def __init__(self, scope: Chart, config: Service):
         super().__init__(scope, config)
         settings = config.parameters
         postgres = settings["postgres"]
         source = config.name + "-source"
+        requirements = (
+            files(__package__).joinpath("requirements.txt").read_text(encoding="utf-8")
+        )
         self.object(
             source,
             "v1",
             "ConfigMap",
-            {"data": {"board.py": settings["source"]}},
+            {
+                "data": {
+                    "board.py": settings["source"],
+                    "requirements.txt": requirements,
+                }
+            },
         )
         container = self.container(
             command=["sh", "-ec"],
             args=[
                 "python -m pip install --disable-pip-version-check --no-cache-dir "
-                "--target /tmp/deps 'psycopg[binary]==3.3.4' && "
+                "--target /tmp/deps -r /board/requirements.txt && "
                 "exec python -B /board/board.py"
             ],
             ports=[{"name": "http", "containerPort": 8080}],
@@ -69,7 +81,7 @@ class ReleaseBoard(BasicService):
                 "/spec/template/metadata/annotations",
                 {
                     "arranger.dev/source-sha256": sha256(
-                        settings["source"].encode()
+                        (settings["source"] + "\0" + requirements).encode()
                     ).hexdigest()
                 },
             ),

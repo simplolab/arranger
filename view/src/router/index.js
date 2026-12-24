@@ -19,6 +19,15 @@ import { experimentEnabled } from "@/utils/runtimeConfig";
 import { LABELS, pageTitle } from "@/utils/labels";
 import { homeRedirectQuery, statsRedirect } from "@/utils/legacyRoutes";
 
+const cnpgRoutes = experimentEnabled("cnpg-topology")
+  ? [{
+      path: "demo/cnpg",
+      name: "cnpg-topology",
+      component: () => import("@/views/CnpgTopologyView.vue"),
+      meta: { title: pageTitle("Release Board deployment") },
+    }]
+  : [];
+
 const taskRunnerRoutes = experimentEnabled("task-runner")
   ? [
       {
@@ -135,6 +144,7 @@ const router = createRouter({
           component: CatalogView,
           meta: { title: pageTitle(LABELS.catalog) },
         },
+        ...cnpgRoutes,
         ...taskRunnerRoutes,
         {
           path: "stats",

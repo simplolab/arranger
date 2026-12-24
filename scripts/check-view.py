@@ -32,13 +32,34 @@ assert {s["id"]: s["source_file"] for s in get("terraform/stacks")} == {
 (edge,) = get("terraform/stack-dependencies")
 assert (edge["stack_a"], edge["stack_b"]) == ("kubernetes-app", "kind-cluster")
 operations = get("operations?scope=diff")["items"]
-assert len(operations) == 4
+assert len(operations) == 7, len(operations)
+tool_ops = get("operations?kind=tool&scope=diff")["items"]
+assert len(tool_ops) == 3
+assert not get("operations?kind=tool&scope=mutating")["items"]
+checks = get("operations?kind=tool&environment=preview&service=web")["items"]
+assert len(checks) == 2
+assert {row["status"] for row in checks} == {"failed", "succeeded"}
+for row in checks:
+    payload = row["payload"]
+    assert payload["tool"] == "jq" and payload["action"] == "verify"
+    assert payload["tenant"] == "example" and payload["services"] == ["web"]
+    assert payload["exit_code"] == (1 if row["status"] == "failed" else 0)
+    run = get("task-invocations/" + row["invocation_id"])
+    assert run["tool"] == "jq" and run["status"] == row["status"]
+    assert run["task_name"] == "tools.check-inventory"
+    trace = get("traces/" + run["trace_id"])
+    assert row["operation_id"] in json.dumps(trace)
+    assert "private-input-marker" not in json.dumps([row, run, trace])
+    assert "missing.json" not in json.dumps([row, run, trace])
 assert not get("operations?scope=mutating")["items"]
 for operation in operations:
     events = get("operations/" + operation["operation_id"])["events"]
-    assert [event["status"] for event in events] == ["running", "succeeded"]
+    assert [event["status"] for event in events] == ["running", operation["status"]]
     invocation = get("task-invocations/" + operation["execution"]["invocation_id"])
     assert invocation["operation_ids"] == [operation["operation_id"]]
+(git_run,) = get("task-invocations?command=tools.version")["items"]
+assert git_run["task_name"] == "tools.version" and git_run["status"] == "succeeded"
+assert git_run["tool"] == "git"
 assert get("stats/inventory")["days"][-1]["terraform_stack_count"] == 2
 print(
     "Verified catalog, layer dependency, journal, CLI audit and statistics through View."

@@ -10,6 +10,10 @@ from arranger_core.context import Service
 class BasicService(Construct):
     """Resource factories shared by service implementations."""
 
+    DEPENDS_ON = ()
+    dependency_checks = ()
+    readiness = ()
+
     def __init__(self, scope: Chart, config: Service):
         super().__init__(scope, config.name)
         self.config = config

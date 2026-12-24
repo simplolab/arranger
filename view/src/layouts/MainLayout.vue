@@ -87,6 +87,14 @@
               {{ LABELS.catalog }}
             </RouterLink>
             <RouterLink
+              v-if="showCnpgTopology"
+              :to="{ name: 'cnpg-topology' }"
+              class="whitespace-nowrap rounded-md px-3 py-1.5 transition"
+              :class="$route.name === 'cnpg-topology' ? 'bg-blue-100 text-blue-800' : 'text-slate-500 hover:bg-slate-200'"
+            >
+              Release Board
+            </RouterLink>
+            <RouterLink
               :to="{ name: 'stats' }"
               class="rounded-md px-3 py-1.5 transition"
               :class="isStats ? 'bg-blue-100 text-blue-800' : 'text-slate-500 hover:bg-slate-200'"
@@ -309,6 +317,7 @@ let aphorismTimer = null;
 
 const store = useCatalogStore();
 const route = useRoute();
+const showCnpgTopology = experimentEnabled("cnpg-topology");
 const hasScrolled = ref(false);
 const isSearchOpen = ref(false);
 const aphorism = ref(randomAphorism());

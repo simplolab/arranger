@@ -128,3 +128,83 @@ def test_detect_state_collisions_before_applying_a_layer(tmp_path):
             check_distinct_states(
                 tuple(replace(stack, backend=shared) for stack in stacks), tmp_path
             )
+
+
+def test_cnpg_operator_is_a_tenant_stack_above_the_cluster(tmp_path):
+    project = load_project(
+        str(Path(__file__).parents[1] / "examples" / "cnpg_project.py")
+    )
+    cluster, operator = project.stack_order("demo", "k8s-operator-stack")
+    assert cluster.name == "kind-cluster"
+    assert operator.tenant == "demo"
+    assert operator.dependencies == ("kind-cluster",)
+    rendered = json.loads(synthesize(operator, tmp_path).read_text())
+    assert rendered["provider"]["helm"]["kubernetes"] == {
+        "config_path": "${data.terraform_remote_state.kind-cluster.outputs.kubeconfig_path}",
+        "config_context": "${data.terraform_remote_state.kind-cluster.outputs.context_name}",
+    }
+    release = rendered["resource"]["helm_release"]["cnpg"]
+    assert release["chart"] == "cloudnative-pg"
+    assert release["version"] == "0.30.0"
+    assert {s.name for s in project.services_for("preview")} == {
+        "postgres",
+        "release-board",
+    }
+    assert {s.name for s in project.services_for("review")} == {
+        "postgres",
+        "release-board",
+    }
+
+
+def test_cnpg_operator_settings_are_selected_per_tenant(tmp_path):
+    from arranger_conf import BasicTfConf
+    from arranger_core.configuration import ByTenant
+
+    class TfConf:
+        class Defaults(BasicTfConf):
+            ALL_STACKS = ["k8s-operator-stack"]
+            HELM_CONFIG_PATH = "/tmp/example-kubeconfig"
+            HELM_CONFIG_CONTEXT = "example"
+            K8S_OPERATOR_STACK_CONFIG = {
+                "cnpg": {
+                    "namespace": "operators-a",
+                    "helm_chart_version": "0.30.0",
+                    "replica_count": 1,
+                }
+            }
+
+        class Alpha(Defaults):
+            pass
+
+        class Beta(Defaults):
+            K8S_OPERATOR_STACK_CONFIG = {
+                "cnpg": {
+                    "namespace": "operators-b",
+                    "helm_chart_version": "0.29.2",
+                    "replica_count": 2,
+                }
+            }
+
+        class Empty(Defaults):
+            K8S_OPERATOR_STACK_CONFIG = {}
+
+    project = ProjectConfig.from_tf_conf(TfConf)
+    for tenant, namespace, version, replicas in (
+        ("alpha", "operators-a", "0.30.0", 1),
+        ("beta", "operators-b", "0.29.2", 2),
+    ):
+        ctx = ByTenant(project, tenant)
+        assert ctx.k8s_operator_stack_config["cnpg"]["namespace"] == namespace
+        rendered = json.loads(
+            synthesize(ctx.stack("k8s-operator-stack"), tmp_path).read_text()
+        )
+        release = rendered["resource"]["helm_release"]["cnpg"]
+        assert release["namespace"] == namespace
+        assert release["version"] == version
+        assert json.loads(release["values"][0])["replicaCount"] == replicas
+    empty = json.loads(
+        synthesize(
+            ByTenant(project, "empty").stack("k8s-operator-stack"), tmp_path
+        ).read_text()
+    )
+    assert "helm_release" not in empty.get("resource", {})

@@ -15,6 +15,7 @@ class BasicTfConf:
     STACK_DEPENDENCIES = {}
     STACK_INPUTS = {}
     STACK_ENVIRONMENTS = {}
+    K8S_OPERATOR_STACK_CONFIG = {}
     PREVENT_DESTROY = False
     WORKLOADS = ()
 

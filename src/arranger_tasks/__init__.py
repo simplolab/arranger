@@ -1,14 +1,20 @@
 """Invoke entry points for the installed CLI and the repository checkout."""
 
+from importlib import import_module
 import json
+import os
 import subprocess
 import sys
 
 from invoke import Collection, Program, task
 
+from arranger_automation.sdlc.task_audit import add_audited_task
 from arranger_core.context import load_project
 
-from . import k8s, tf
+from . import k8s, tf, layers
+from .extensions import TaskCollection
+
+__all__ = ["TaskCollection", "main", "ns"]
 
 
 @task
@@ -39,14 +45,36 @@ def autocorrect_black(_ctx):
     )
 
 
-ns = Collection()
-ns.add_collection(Collection("catalog", sync))
-ns.add_collection(tf.ns)
-ns.add_collection(k8s.ns)
-ns.add_collection(Collection("ontology", export))
-ns.add_collection(Collection("spec", python))
-ns.add_collection(Collection("local", autocorrect_black))
+def _collection(*extensions: Collection):
+    tasks = Collection()
+    for namespace, command in (
+        ("catalog", sync),
+        ("ontology", export),
+        ("spec", python),
+        ("local", autocorrect_black),
+    ):
+        sub = Collection(namespace)
+        add_audited_task(sub, command, namespace=namespace)
+        tasks.add_collection(sub)
+    for sub in (tf.ns, k8s.ns, layers.ns, *extensions):
+        if sub.name in tasks.collections:
+            raise ValueError(f"Duplicate task collection {sub.name!r}.")
+        tasks.add_collection(sub)
+    return tasks
 
 
-def main():
-    Program(namespace=ns, name="Arranger", binary="arranger").run()
+ns = _collection()
+
+
+def main(*extensions: Collection):
+    reference = os.environ.get("ARRANGER_TASKS")
+    if reference and not extensions:
+        module, delimiter, attribute = reference.partition(":")
+        if not module or not delimiter or not attribute:
+            raise ValueError("Set ARRANGER_TASKS to a trusted module:collection.")
+        extra = getattr(import_module(module), attribute)
+        if not isinstance(extra, Collection) or not extra.name:
+            raise ValueError("ARRANGER_TASKS must reference a named Invoke collection.")
+        extensions = (extra,)
+    namespace = _collection(*extensions) if extensions else ns
+    Program(namespace=namespace, name="Arranger", binary="arranger").run()

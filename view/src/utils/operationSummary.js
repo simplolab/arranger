@@ -61,6 +61,28 @@ function changeFlag(payload) {
 export function resourceChangeMark(op) {
   const payload = op?.payload;
   if (!payload) return null;
+  if (payload.action === "diff" && payload.scan === "drift") {
+    if (payload.drift_status === "drift") {
+      return { text: "live drift", title: "The cluster differs from the rendered manifest" };
+    }
+    if (payload.drift_status === "clean") {
+      return { text: "in sync", title: "The cluster matches the rendered manifest" };
+    }
+  }
+  if (payload.action === "diff" && Array.isArray(payload.selected_services)) {
+    const selected = payload.selected_services;
+    const removed = payload.removed_services || [];
+    const excluded = payload.excluded_services || [];
+    const lines = [
+      selected.length && "Pending: " + selected.join(", "),
+      excluded.length && "Excluded: " + excluded.join(", "),
+      removed.length && "Removed from config: " + removed.join(", "),
+    ].filter(Boolean);
+    return {
+      text: selected.length ? selected.length + " pending" : removed.length ? "review removals" : "no pending deploy",
+      title: lines.join("\n") || "No changes since the last recorded apply",
+    };
+  }
   const changed = changeFlag(payload);
   if (changed === null) return null;
   const counts = RESOURCE_COUNTS.map(([key, label]) => ({
