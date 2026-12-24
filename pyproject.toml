@@ -20,8 +20,8 @@ dependencies = [
 
 [project.optional-dependencies]
 metadata = ["psycopg[binary]==3.3.10"]
-s3 = ["boto3==1.45.5"]
-test = ["pytest==9.2.0", "black==26.12.0", "build==1.6.1", "boto3==1.45.5"]
+s3 = ["boto3==1.45.6"]
+test = ["pytest==9.2.0", "black==26.12.0", "build==1.6.1", "boto3==1.45.6"]
 
 [project.scripts]
 arranger = "arranger_tasks:main"
