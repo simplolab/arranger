@@ -12,7 +12,7 @@ license = "MIT"
 license-files = ["LICENSE"]
 dependencies = [
   "cdktn==0.25.3",
-  "cdk8s==2.70.139",
+  "cdk8s==2.70.140",
   "constructs==10.8.1",
   "invoke==3.0.3",
   "PyYAML==6.0.5",
